@@ -154,7 +154,7 @@ Source: [`mise-tasks/test.sh`](mise-tasks/test.sh)
 
 ### ▶️ Set build number
 
-Sets app build number by modifying generated Xcode workspace. The changes are not persisted (project manifest is not updated). Can be used to prepare the app for deployment.
+Sets the app build number in the generated Xcode project without changing the Tuist manifest.
 
 ```sh-session
 $ mise run set_build_number [<build_number>]
@@ -162,13 +162,13 @@ $ mise run set_build_number [<build_number>]
 
 |Argument|Description|
 |:--|:--|
-|`<build_number>`|Build number. Defaults to current build number + 1.|
+|`<build_number>`|Build number. Defaults to the current build number plus one.|
 
 Source: [`mise-tasks/set_build_number.sh`](mise-tasks/set_build_number.sh)
 
 ### ▶️ Get latest App Store Connect build number
 
-Gets the latest uploaded build number or pending build upload number for the selected platform across all marketing versions from App Store Connect.
+Gets the latest uploaded or pending build number for one platform across all marketing versions.
 
 ```sh-session
 $ mise run get_latest_app_store_build_number --platform <platform>
@@ -176,27 +176,27 @@ $ mise run get_latest_app_store_build_number --platform <platform>
 
 |Argument|Description|
 |:--|:--|
-|`--platform <platform>`|Platform. "macOS" or "iOS".|
+|`--platform <platform>`|`macOS` or `iOS`.|
 
-The task expects the workspace is already generated and App Store Connect API credentials are available in the environment.
+Requires a generated workspace and App Store Connect credentials.
 
 Source: [`mise-tasks/get_latest_app_store_build_number.sh`](mise-tasks/get_latest_app_store_build_number.sh)
 
 ### ▶️ Set next build number
 
-Resolves the latest uploaded App Store Connect build numbers for iOS and macOS, takes the greater value, increments it by 1, and sets the generated Xcode project's build number to the result.
+Gets the latest iOS and macOS build numbers from App Store Connect, increments the greater value, and applies the result to the generated Xcode project.
 
 ```sh-session
 $ mise run set_next_build_number
 ```
 
-The task expects the workspace is already generated and App Store Connect API credentials are available in the environment.
+Requires a generated workspace and App Store Connect credentials.
 
 Source: [`mise-tasks/set_next_build_number.sh`](mise-tasks/set_next_build_number.sh)
 
 ### ▶️ Archive app
 
-Archives the app for the selected platform using the `XCODE_APP_SCHEME` environment variable by default.
+Archives the app for one platform.
 
 ```sh-session
 $ mise run archive_app [--scheme <scheme>] --platform <platform>
@@ -204,16 +204,16 @@ $ mise run archive_app [--scheme <scheme>] --platform <platform>
 
 |Argument|Description|
 |:--|:--|
-|`--scheme <scheme>`|Xcode scheme name. Defaults to the `XCODE_APP_SCHEME` environment variable.|
-|`--platform <platform>`|Platform. "macOS" or "iOS".|
+|`--scheme <scheme>`|Xcode scheme. Defaults to `XCODE_APP_SCHEME`.|
+|`--platform <platform>`|`macOS` or `iOS`.|
 
-The task expects the workspace is already generated and App Store Connect API credentials are set in the environment. Archives are written under the repo-local `build/archives` directory.
+Requires a generated workspace and App Store Connect credentials. Archives are written to `build/archives`.
 
 Source: [`mise-tasks/archive_app.sh`](mise-tasks/archive_app.sh)
 
 ### ▶️ Upload archive
 
-Uploads the archived app for the selected platform to App Store Connect.
+Exports and uploads an archived app to App Store Connect.
 
 ```sh-session
 $ mise run upload_archive [--scheme <scheme>] --platform <platform>
@@ -221,38 +221,57 @@ $ mise run upload_archive [--scheme <scheme>] --platform <platform>
 
 |Argument|Description|
 |:--|:--|
-|`--scheme <scheme>`|Xcode scheme name. Defaults to the `XCODE_APP_SCHEME` environment variable. Use the same scheme value that was passed to `archive_app`.|
-|`--platform <platform>`|Platform. "macOS" or "iOS".|
+|`--scheme <scheme>`|Xcode scheme. Defaults to `XCODE_APP_SCHEME`; use the value passed to `archive_app`.|
+|`--platform <platform>`|`macOS` or `iOS`.|
 
-The task expects the matching archive has already been created and App Store Connect API credentials are available in the environment. Exported packages are written under the repo-local `build/exports` directory.
+Requires the matching archive and App Store Connect credentials. Exported packages are written to `build/exports`.
 
 Source: [`mise-tasks/upload_archive.sh`](mise-tasks/upload_archive.sh)
 
+### ▶️ Get release metadata
+
+Gets the marketing version, build number, and bundle identifier from the generated app build settings as compact JSON.
+
+```sh-session
+$ mise run get_release_metadata
+```
+
+Requires a generated workspace.
+
+Source: [`mise-tasks/get_release_metadata.sh`](mise-tasks/get_release_metadata.sh)
+
 ### ▶️ Add release tag
 
-Adds git release tag with current marketing version and build number (i.e., v1.2.3-456)
+Creates a local Git tag from the current marketing version and build number, such as `v1.2.3-456`.
 
 ```sh-session
 $ mise run add_release_tag
 ```
 
-The task fails if the release tag already exists.
+The task fails when the tag already exists.
 
 Source: [`mise-tasks/add_release_tag.sh`](mise-tasks/add_release_tag.sh)
 
 ### ▶️ Generate WhatToTest file
 
-Generates WhatToTest file with changes from commit history since previous release tag.
+Generates TestFlight "What to Test" notes from commits since the previous release tag.
 
 ```sh-session
-$ mise run generate_whattotest
+$ mise run generate_whattotest [--version <version>] [--build <build>]
 ```
+
+|Argument|Description|
+|:--|:--|
+|`--version <version>`|Marketing version used in the release-tag URL. Defaults to the value in the generated workspace.|
+|`--build <build>`|Build number used in the release-tag URL. Defaults to the value in the generated workspace.|
+
+Requires full Git history and tags. A generated workspace is required only when version or build number is not provided explicitly.
 
 Source: [`mise-tasks/generate_whattotest.sh`](mise-tasks/generate_whattotest.sh)
 
 ### ▶️ Submit to TestFlight
 
-Submits a previously uploaded build to the TestFlight groups defined by the `TESTFLIGHT_GROUPS` environment variable. If one or more selected groups are external, the task also submits the build for TestFlight App Review. When `TestFlight/WhatToTest.en-US.txt` exists, the task uses it to populate the build's "What To Test" information for the `en-US` localization.
+Submits an uploaded build to the groups selected by `--groups` or `TESTFLIGHT_GROUPS`. When any selected group is external, the task also submits the build for TestFlight App Review. If `TestFlight/WhatToTest.en-US.txt` exists, its contents become the `en-US` "What to Test" text. The task applies these notes as soon as the uploaded build is available. It retries build availability and the readiness states required by the selected group kinds every 30 seconds without imposing its own timeout. The caller controls the deadline; cancel a manual run with Ctrl+C.
 
 ```sh-session
 $ mise run submit_to_testflight --platform <platform>
@@ -260,38 +279,55 @@ $ mise run submit_to_testflight --platform <platform>
 
 |Argument|Description|
 |:--|:--|
-|`--platform <platform>`|Platform. "macOS" or "iOS".|
-|`--version <version>`|Marketing version. Defaults to current marketing version set in workspace.|
-|`--build <build>`|Build number. Defaults to current build number set in workspace.|
+|`--platform <platform>`|`macOS` or `iOS`.|
+|`--version <version>`|Marketing version. Defaults to the value in the generated workspace.|
+|`--build <build>`|Build number. Defaults to the value in the generated workspace.|
+|`--bundle-id <bundle_id>`|App bundle identifier. Defaults to the value in the generated workspace.|
+|`--groups <groups>`|Comma-separated TestFlight groups. Defaults to `TESTFLIGHT_GROUPS`.|
 
-The task expects the workspace is already generated, the build is already uploaded to App Store Connect, `TESTFLIGHT_GROUPS` defines at least one group, and App Store Connect API credentials are available in the environment.
+Requires an uploaded build, at least one configured TestFlight group, and App Store Connect credentials. A generated workspace is required only when version, build number, or bundle identifier is not provided explicitly.
 
 Source: [`mise-tasks/submit_to_testflight.sh`](mise-tasks/submit_to_testflight.sh)
 
 ### ▶️ Deploy
 
-Runs the local deploy pipeline for manual release. It generates the workspace, resolves and sets the next build number, archives iOS and macOS app, uploads the archives, creates a local release tag, generates `WhatToTest` notes, and submits both iOS and macOS builds to the TestFlight groups defined by `TESTFLIGHT_GROUPS`.
+Runs the complete local release pipeline: generate the workspace, select and set the next build number, archive and upload iOS and macOS, create a local release tag, generate "What to Test" notes, and submit both builds to `TESTFLIGHT_GROUPS`.
+
+The GitHub Actions deployment gives archive and upload 60 minutes, then passes the non-sensitive version, build number, and bundle identifier to independent iOS and macOS TestFlight submission jobs with a 30-minute limit per platform. The submission matrix runs at most one platform job at a time on the self-hosted runner. Each submission job generates its own "What to Test" notes from the complete Git history; the jobs do not transfer archives or generate the workspace. A submission failure or workflow timeout fails only that platform's job without cancelling the other submission. Rerun the failed or specific platform job to regenerate the notes and retry submission without archiving or uploading again.
 
 ```sh-session
 $ mise run deploy
 ```
 
-The task expects App Store Connect API credentials in the environment.
+Requires the release environment and App Store Connect credentials described above.
 
 Source: [`mise-tasks/deploy.sh`](mise-tasks/deploy.sh)
 
 ### ▶️ Validate Documentation
 
-Runs lightweight documentation checks:
+Validates the repository's canonical Markdown and instruction surfaces:
 
-1. Verifies that internal Markdown links in `README.md` and `docs/*.md` resolve to existing files.
-2. Verifies that `mise run <task>` commands referenced in docs map to tasks returned by `mise tasks -l`.
+1. Lints Markdown and verifies local links and heading fragments with the pinned `rumdl` version.
+2. Verifies that every tracked or non-ignored untracked topic document is linked from [`docs/README.md`](README.md).
+3. Checks `mise run <task>` references across documentation, agent instructions, GitHub templates, and project skills.
+4. Verifies that every repository task is documented in this file.
+5. Verifies the `AGENTS.md`/`CLAUDE.md` and skill-directory symlink contracts.
 
 ```sh-session
 $ mise run validate_docs
 ```
 
 Source: [`mise-tasks/validate_docs.sh`](mise-tasks/validate_docs.sh)
+
+### ▶️ Check Spelling
+
+Checks spelling across the worktree with the pinned `typos` version and repository configuration. Hidden files are included; ignored and generated paths remain excluded. The task reports issues without rewriting files.
+
+```sh-session
+$ mise run lint_spelling
+```
+
+Source: [`mise-tasks/lint_spelling.sh`](mise-tasks/lint_spelling.sh)
 
 ### ▶️ Lint Shell Scripts
 
@@ -306,6 +342,76 @@ Source: [`mise-tasks/lint_shell_scripts.sh`](mise-tasks/lint_shell_scripts.sh)
 ## 🔁 Continuous Integration
 
 Mise tasks can be used on a CI server. You can find example GitHub Action workflow definitions below.
+
+### ⚙️ CI action: Setup Mise
+
+<details>
+<summary><code>.github/actions/setup-mise/action.yml</code></summary>
+
+```yaml
+name: Setup Mise
+description: Trust the repository and install its locked Mise tools.
+
+runs:
+  using: composite
+  steps:
+    - name: Install dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        mise --version
+        mise trust
+        mise install --locked
+
+```
+
+</details>
+
+### ⚙️ CI action: Setup App Store Connect API key
+
+<details>
+<summary><code>.github/actions/setup-asc-key/action.yml</code></summary>
+
+```yaml
+name: Setup App Store Connect API key
+description: Materialize App Store Connect credentials for the current job.
+
+inputs:
+  app-store-connect-api-key-id:
+    description: App Store Connect API key identifier.
+    required: true
+  app-store-connect-api-issuer-id:
+    description: App Store Connect API key issuer identifier.
+    required: true
+  app-store-connect-api-private-key:
+    description: App Store Connect API private key contents.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Configure App Store Connect API key
+      shell: bash
+      env:
+        APP_STORE_CONNECT_API_KEY_ID: ${{ inputs.app-store-connect-api-key-id }}
+        APP_STORE_CONNECT_API_ISSUER_ID: ${{ inputs.app-store-connect-api-issuer-id }}
+        APP_STORE_CONNECT_API_PRIVATE_KEY: ${{ inputs.app-store-connect-api-private-key }}
+      run: |
+        set -euo pipefail
+
+        private_key_path="$(mktemp "${RUNNER_TEMP}/app-store-connect-api-key.XXXXXX.p8")"
+        printf '%s' "${APP_STORE_CONNECT_API_PRIVATE_KEY}" > "${private_key_path}"
+        chmod 600 "${private_key_path}"
+
+        {
+          echo "APP_STORE_CONNECT_API_KEY_ID=${APP_STORE_CONNECT_API_KEY_ID}"
+          echo "APP_STORE_CONNECT_API_ISSUER_ID=${APP_STORE_CONNECT_API_ISSUER_ID}"
+          echo "APP_STORE_CONNECT_API_PRIVATE_KEY_PATH=${private_key_path}"
+        } >> "${GITHUB_ENV}"
+
+```
+
+</details>
 
 ### 🧪 CI workflow: Test
 
@@ -349,16 +455,17 @@ jobs:
         with:
           clean: true
 
-      - name: Install Mise
-        uses: jdx/mise-action@v4
-        with:
-          install: false
+      - name: Setup Mise
+        uses: ./.github/actions/setup-mise
 
-      - name: "Mise: Trust repo"
-        run: mise trust
+      - name: Validate documentation
+        run: mise run validate_docs
 
-      - name: "Mise: Install dependencies"
-        run: mise install --locked
+      - name: Lint shell scripts
+        run: mise run lint_shell_scripts
+
+      - name: Check spelling
+        run: mise run lint_spelling
 
       - name: Generate workspace
         run: mise run generate_workspace
@@ -396,16 +503,23 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  archive_and_upload:
+    name: Archive and upload
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 90
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    outputs:
+      marketing_version: ${{ steps.release_metadata.outputs.marketing_version }}
+      build_number: ${{ steps.release_metadata.outputs.build_number }}
+      bundle_id: ${{ steps.release_metadata.outputs.bundle_id }}
 
     steps:
       - name: Checkout
@@ -414,16 +528,15 @@ jobs:
           clean: true
           fetch-depth: 0
 
-      - name: Install Mise
-        uses: jdx/mise-action@v4
+      - name: Setup Mise
+        uses: ./.github/actions/setup-mise
+
+      - name: Setup App Store Connect API key
+        uses: ./.github/actions/setup-asc-key
         with:
-          install: false
-
-      - name: "Mise: Trust repo"
-        run: mise trust
-
-      - name: "Mise: Install dependencies"
-        run: mise install --locked
+          app-store-connect-api-key-id: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          app-store-connect-api-issuer-id: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          app-store-connect-api-private-key: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
 
       - name: Generate workspace
         run: mise run generate_workspace
@@ -432,24 +545,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Configure App Store Connect API key
-        env:
-          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
-          APP_STORE_CONNECT_API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-
-          private_key_path="$(mktemp "${RUNNER_TEMP}/app-store-connect-api-key.XXXXXX.p8")"
-          printf '%s' "${APP_STORE_CONNECT_API_PRIVATE_KEY}" > "${private_key_path}"
-          chmod 600 "${private_key_path}"
-
-          {
-            echo "APP_STORE_CONNECT_API_KEY_ID=${APP_STORE_CONNECT_API_KEY_ID}"
-            echo "APP_STORE_CONNECT_API_ISSUER_ID=${APP_STORE_CONNECT_API_ISSUER_ID}"
-            echo "APP_STORE_CONNECT_API_PRIVATE_KEY_PATH=${private_key_path}"
-          } >> "${GITHUB_ENV}"
 
       - name: Resolve and set build number
         run: mise run set_next_build_number
@@ -472,14 +567,17 @@ jobs:
           release_tag="$(mise run --output quiet add_release_tag)"
           git push origin "refs/tags/${release_tag}"
 
-      - name: Generate WhatToTest
-        run: mise run generate_whattotest
+      - name: Export release metadata
+        id: release_metadata
+        run: |
+          set -euo pipefail
+          metadata="$(mise run --output quiet get_release_metadata)"
 
-      - name: Submit to TestFlight (macOS)
-        run: mise run submit_to_testflight --platform macOS
-
-      - name: Submit to TestFlight (iOS)
-        run: mise run submit_to_testflight --platform iOS
+          {
+            printf 'marketing_version=%s\n' "$(printf '%s' "${metadata}" | mise x -- jq -r '.marketing_version')"
+            printf 'build_number=%s\n' "$(printf '%s' "${metadata}" | mise x -- jq -r '.build_number')"
+            printf 'bundle_id=%s\n' "$(printf '%s' "${metadata}" | mise x -- jq -r '.bundle_id')"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Upload logs
         if: ${{ always() }}
@@ -489,6 +587,77 @@ jobs:
           path: build/Logs/*
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Cleanup App Store Connect API key
+        if: ${{ always() }}
+        run: |
+          if [[ -n "${APP_STORE_CONNECT_API_PRIVATE_KEY_PATH:-}" ]]; then
+            rm -f "${APP_STORE_CONNECT_API_PRIVATE_KEY_PATH}"
+          fi
+
+  submit_to_testflight:
+    name: Submit to TestFlight (${{ matrix.platform }})
+    needs: archive_and_upload
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 30
+    env:
+      RELEASE_MARKETING_VERSION: ${{ needs.archive_and_upload.outputs.marketing_version }}
+      RELEASE_BUILD_NUMBER: ${{ needs.archive_and_upload.outputs.build_number }}
+      RELEASE_BUNDLE_ID: ${{ needs.archive_and_upload.outputs.bundle_id }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        platform: [iOS, macOS]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          clean: true
+          fetch-depth: 0
+
+      - name: Setup Mise
+        uses: ./.github/actions/setup-mise
+
+      - name: Setup App Store Connect API key
+        uses: ./.github/actions/setup-asc-key
+        with:
+          app-store-connect-api-key-id: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          app-store-connect-api-issuer-id: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          app-store-connect-api-private-key: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+
+      - name: Generate WhatToTest
+        run: |
+          set -euo pipefail
+          : "${RELEASE_MARKETING_VERSION:?Missing marketing version}"
+          : "${RELEASE_BUILD_NUMBER:?Missing build number}"
+
+          mise run generate_whattotest \
+            --version "${RELEASE_MARKETING_VERSION}" \
+            --build "${RELEASE_BUILD_NUMBER}"
+
+      - name: Submit to TestFlight
+        run: |
+          set -euo pipefail
+
+          : "${RELEASE_MARKETING_VERSION:?Missing marketing version}"
+          : "${RELEASE_BUILD_NUMBER:?Missing build number}"
+          : "${RELEASE_BUNDLE_ID:?Missing bundle identifier}"
+
+          if [[ "${GITHUB_REF_NAME}" == "main" ]]; then
+            testflight_groups="$(mise env --json | mise x -- jq -r '.TESTFLIGHT_GROUPS')"
+          else
+            testflight_groups="Internal"
+          fi
+          : "${testflight_groups:?Missing TestFlight groups}"
+
+          mise run submit_to_testflight \
+            --platform "${{ matrix.platform }}" \
+            --version "${RELEASE_MARKETING_VERSION}" \
+            --build "${RELEASE_BUILD_NUMBER}" \
+            --bundle-id "${RELEASE_BUNDLE_ID}" \
+            --groups "${testflight_groups}"
 
       - name: Cleanup App Store Connect API key
         if: ${{ always() }}
