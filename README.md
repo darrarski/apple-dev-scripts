@@ -17,9 +17,11 @@ This repository contains common scripts I use for the development of native iOS 
 
 Script dependencies are managed with Mise and defined in [`mise.toml`](mise.toml) file.
 
+- [crate-ci/typos](https://github.com/crate-ci/typos): Source code spell checker.
 - [jdx/usage](https://github.com/jdx/usage): Spec and CLI for defining CLI tools.
 - [jqlang/jq](https://github.com/jqlang/jq): Command-line JSON processor.
-- [koalaman/shellcheck](https://github.com/koalaman/shellcheck): Static analysis tool for shell scripts
+- [koalaman/shellcheck](https://github.com/koalaman/shellcheck): Static analysis tool for shell scripts.
+- [rvben/rumdl](https://github.com/rvben/rumdl): Fast Markdown linter and formatter written in Rust.
 
 ### Usage
 
