@@ -32,7 +32,7 @@ assignees: ''
 
 <!-- What actually happened - describe the unexpected behavior. -->
 
-4. <!-- e.g. An error occured ... -->
+4. <!-- e.g. An error occurred ... -->
 
 ## Attachments
 

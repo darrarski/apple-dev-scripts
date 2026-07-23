@@ -1,60 +1,81 @@
 #!/usr/bin/env -S usage bash
-#MISE description="Verify internal markdown links, referenced mise tasks, and paths used in docs."
+# shellcheck shell=bash
+#MISE description="Validate canonical Markdown, documentation indexing, Mise references, and repository symlinks."
 #USAGE
 
 set -euo pipefail
 
 root_dir="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$root_dir"
-
-docs_files=(
-  "README.md"
-  docs/*.md
-)
-
-mise_tasks_doc_file="README.md"
+cd "${root_dir}"
 
 failures=0
+mise_tasks_doc_file="README.md"
+documentation_index="README.md"
+documentation_index_dir="$(dirname "${documentation_index}")"
+canonical_markdown_files=()
+
+while IFS= read -r markdown_file; do
+  [[ -n "${markdown_file}" ]] && canonical_markdown_files+=("${markdown_file}")
+done < <(
+  git ls-files --cached --others --exclude-standard -- \
+    README.md \
+    AGENTS.md \
+    docs \
+    .github \
+    .agents/skills \
+    | awk '/\.md$/' \
+    | sort
+)
+
 available_tasks="$(mise tasks -l | awk '{print $1}' | sort -u)"
 
 mise_task_exists() {
   local task="$1"
-  printf '%s\n' "$available_tasks" | grep -Fxq "$task"
+  printf '%s\n' "${available_tasks}" | grep -Fxq "${task}"
 }
 
-echo "Checking internal Markdown links..."
-while IFS= read -r line; do
-  file="${line%%:*}"
-  link="${line#*:}"
-  target="${link##*\(}"
-  target="${target%\)}"
-  target="${target%%#*}"
+record_failure() {
+  printf '  [FAIL] %s\n' "$1"
+  failures=1
+}
 
-  if [[ "$target" =~ ^https?:// ]] || [[ "$target" =~ ^mailto: ]] || [[ "$target" =~ ^# ]]; then
+echo "Checking canonical Markdown and internal links..."
+if ! mise x -- rumdl check .; then
+  failures=1
+fi
+
+echo "Checking documentation index coverage..."
+for documentation_file in "${canonical_markdown_files[@]}"; do
+  if [[ "${documentation_file}" != docs/*.md || "${documentation_file}" == "${documentation_index}" ]]; then
     continue
   fi
 
-  target="${target#<}"
-  target="${target%>}"
+  case "${documentation_file}" in
+    "${documentation_index_dir}/"*)
+      documentation_link_target="${documentation_file#"${documentation_index_dir}/"}"
+      ;;
+    *)
+      documentation_link_target="${documentation_file}"
+      ;;
+  esac
 
-  # Ignore image badges and other non-file targets.
-  if [[ "$target" == *"://"* ]]; then
-    continue
+  escaped_link_target="$(printf '%s\n' "${documentation_link_target}" | sed 's/[][(){}.^$*+?|\\/]/\\&/g')"
+  if ! grep -q -E "\\]\\((\\./)?${escaped_link_target}([#][^)]*)?\\)" "${documentation_index}"; then
+    record_failure "${documentation_file} is not linked from ${documentation_index}."
   fi
-
-  resolved="$(cd "$(dirname "$file")" && printf '%s/%s' "$PWD" "$target")"
-  if [[ ! -e "$resolved" ]]; then
-    echo "  [FAIL] $file -> $target (missing)"
-    failures=1
-  fi
-done < <(grep -nH -E -o '\]\(([^)]+)\)' "${docs_files[@]}" || true)
+done
 
 echo "Checking referenced Mise task commands..."
 while IFS=: read -r file line command; do
   task=""
   skip_next_token=false
   command="${command#mise run}"
-  read -r -a tokens <<< "$command"
+  tokens=()
+  read -r -a tokens <<< "${command}"
+
+  if (( ${#tokens[@]} == 0 )); then
+    continue
+  fi
 
   for token in "${tokens[@]}"; do
     token="${token#[}"
@@ -62,13 +83,13 @@ while IFS=: read -r file line command; do
     token="${token%,}"
     token="${token%.}"
 
-    if [[ "$skip_next_token" == "true" ]]; then
+    if [[ "${skip_next_token}" == "true" ]]; then
       skip_next_token=false
       continue
     fi
 
-    case "$token" in
-      "" | "--")
+    case "${token}" in
+      "" | --)
         continue
         ;;
       --output | -o)
@@ -80,31 +101,47 @@ while IFS=: read -r file line command; do
         ;;
     esac
 
-    task="$token"
+    task="${token}"
     break
   done
 
-  if [[ -z "$task" ]] || [[ "$task" =~ ^\<.*\>$ ]]; then
+  if [[ -z "${task}" ]] || [[ "${task}" =~ ^\<.*\>$ ]]; then
     continue
   fi
 
-  if ! mise_task_exists "$task"; then
-    echo "  [FAIL] $file:$line references unknown Mise task: $task"
-    failures=1
+  if ! mise_task_exists "${task}"; then
+    record_failure "${file}:${line} references unknown Mise task: ${task}."
   fi
-done < <(grep -nH -E -o 'mise run[[:space:]][^`)]+' "${docs_files[@]}" || true)
+done < <(
+  grep -nH -E -o 'mise run[[:space:]][^`)]+' "${canonical_markdown_files[@]}" || true
+)
 
 echo "Checking documented Mise tasks..."
 while IFS= read -r task; do
-  [[ -z "$task" ]] && continue
-  escaped_task="$(printf '%s\n' "$task" | sed 's/[][(){}.^$*+?|\\/]/\\&/g')"
+  [[ -z "${task}" ]] && continue
+  escaped_task="$(printf '%s\n' "${task}" | sed 's/[][(){}.^$*+?|\\/]/\\&/g')"
   if ! grep -q -E "(^|[^A-Za-z0-9_-])${escaped_task}([^A-Za-z0-9_-]|$)" "${mise_tasks_doc_file}"; then
-    echo "  [FAIL] Missing task docs entry in ${mise_tasks_doc_file}: $task"
-    failures=1
+    record_failure "Missing task documentation in ${mise_tasks_doc_file}: ${task}."
   fi
-done <<< "$available_tasks"
+done <<< "${available_tasks}"
 
-if [[ "$failures" -ne 0 ]]; then
+echo "Checking repository symlinks..."
+
+if [[ -e "AGENTS.md" ]]; then
+  if [[ ! -L "CLAUDE.md" || "$(readlink "CLAUDE.md" 2>/dev/null || true)" != "AGENTS.md" ]]; then
+    record_failure "CLAUDE.md must be a symlink to AGENTS.md."
+  fi
+fi
+
+if [[ -d ".agents/skills" ]]; then
+  for skill_link in .claude/skills .pi/skills; do
+    if [[ ! -L "${skill_link}" || "$(readlink "${skill_link}" 2>/dev/null || true)" != "../.agents/skills" ]]; then
+      record_failure "${skill_link} must be a symlink to ../.agents/skills."
+    fi
+  done
+fi
+
+if (( failures != 0 )); then
   echo "Documentation validation failed."
   exit 1
 fi

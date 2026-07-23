@@ -1,0 +1,14 @@
+[global]
+disable = ["MD013", "MD014"]
+include = [
+  "README.md",
+  "AGENTS.md",
+  "docs/**/*.md",
+  ".github/**/*.md",
+  ".agents/skills/**/*.md",
+]
+respect-gitignore = true
+
+[per-file-ignores]
+"README.md" = ["MD033"]
+".github/pull_request_template.md" = ["MD041"]

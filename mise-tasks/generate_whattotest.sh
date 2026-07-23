@@ -1,7 +1,12 @@
 #!/usr/bin/env -S usage bash
 # shellcheck shell=bash disable=SC1091
 #MISE description="Generate WhatToTest file with changes from commits history since previous release tag."
-#USAGE
+#USAGE flag "--version <version>" {
+#USAGE   help "Marketing version. Defaults to current marketing version set in workspace."
+#USAGE }
+#USAGE flag "--build <build>" {
+#USAGE   help "Build number. Defaults to current build number set in workspace."
+#USAGE }
 
 set -euo pipefail
 
@@ -16,7 +21,9 @@ testflight_dir_path="${root_dir}/${testflight_dir_name}"
 whattotest_file_name="WhatToTest.en-US.txt"
 whattotest_file_path="${testflight_dir_path}/${whattotest_file_name}"
 
-build_tag="$(get_build_tag)"
+version="${usage_version:-$(get_marketing_version)}"
+build="${usage_build:-$(get_build_number)}"
+build_tag="v${version}-${build}"
 
 git_branch=$(git -C "${root_dir}" rev-parse --abbrev-ref HEAD)
 git_remote_url=$(git -C "${root_dir}" config --get remote.origin.url)

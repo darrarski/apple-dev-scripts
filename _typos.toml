@@ -1,0 +1,9 @@
+[files]
+ignore-hidden = false
+extend-exclude = [".git/**"]
+
+[default]
+locale = "en-us"
+
+[default.extend-words]
+# Add only confirmed intentional project terms that the spelling checker cannot recognize.

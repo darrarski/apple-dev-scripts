@@ -1,6 +1,6 @@
 #!/usr/bin/env -S usage bash
 # shellcheck shell=bash disable=SC1091,SC2016,SC2154
-#MISE description="Submits app build to TestFlight beta groups resolved from TESTFLIGHT_GROUPS."
+#MISE description="Submits app build to configured TestFlight beta groups."
 #USAGE flag "--platform <platform>" {
 #USAGE   help "Platform."
 #USAGE   required #true
@@ -12,6 +12,12 @@
 #USAGE flag "--build <build>" {
 #USAGE   help "Build number. Defaults to current build number set in workspace."
 #USAGE }
+#USAGE flag "--bundle-id <bundle_id>" {
+#USAGE   help "App bundle identifier. Defaults to current bundle identifier set in workspace."
+#USAGE }
+#USAGE flag "--groups <groups>" {
+#USAGE   help "Comma-separated TestFlight groups. Defaults to TESTFLIGHT_GROUPS."
+#USAGE }
 
 set -euo pipefail
 
@@ -19,11 +25,36 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=./_shared.sh
 source "${script_dir}/_shared.sh"
 
+platform="${usage_platform}"
+
+report_testflight_submission_failure() {
+  local status="$?"
+
+  trap - EXIT
+
+  if (( status != 0 )) && [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '::warning title=TestFlight submission incomplete::The %s build could not be submitted to TestFlight. Review the step logs and submit it manually when ready.\n' "${platform}"
+  fi
+
+  exit "${status}"
+}
+
+cancel_testflight_submission() {
+  local status="$1"
+
+  trap - INT TERM HUP
+  exit "${status}"
+}
+
+trap report_testflight_submission_failure EXIT
+trap 'cancel_testflight_submission 130' INT
+trap 'cancel_testflight_submission 143' TERM
+trap 'cancel_testflight_submission 129' HUP
+
 app_store_connect_require_env
 
 root_dir="$(get_root_dir)"
 whattotest_file_path="${root_dir}/TestFlight/WhatToTest.en-US.txt"
-platform="${usage_platform}"
 
 echo "Platform: ${platform}"
 
@@ -33,16 +64,17 @@ echo "Marketing version: ${version}"
 build="${usage_build:-$(get_build_number)}"
 echo "Build number: ${build}"
 
+groups_output="$(get_testflight_groups "${usage_groups:-}")"
 groups=()
 while IFS= read -r group; do
   [[ -n "${group}" ]] && groups+=("${group}")
-done < <(get_testflight_groups "${platform}")
+done <<< "${groups_output}"
 
 groups_string=$(printf '%s, ' "${groups[@]}")
 groups_string=${groups_string%, }
 echo "TestFlight groups: $groups_string"
 
-bundle_id="$(get_app_bundle_id)"
+bundle_id="${usage_bundle_id:-$(get_app_bundle_id)}"
 echo "Bundle id: ${bundle_id}"
 
 app_id="$(app_store_connect_lookup_app_id "${bundle_id}")"
@@ -56,15 +88,12 @@ echo "App id: ${app_id}"
 
 app_store_platform="$(app_store_connect_platform_name "${platform}")"
 
-poll_attempt=0
 poll_retry_sleep=30
-max_poll_attempts=30
 build_json=""
 build_id=""
 processing_state=""
 
-while (( poll_attempt < max_poll_attempts )); do
-  poll_attempt=$((poll_attempt + 1))
+while true; do
   build_json="$(app_store_connect_lookup_build "${app_id}" "${app_store_platform}" "${version}" "${build}")"
   build_id="$(printf '%s' "${build_json}" | mise x -- jq -r '.id // empty')"
 
@@ -85,21 +114,9 @@ while (( poll_attempt < max_poll_attempts )); do
     echo "${platform} build ${version} (${build}) was not found in App Store Connect."
   fi
 
-  if (( poll_attempt < max_poll_attempts )); then
-    echo "Retrying in ${poll_retry_sleep} seconds..."
-    sleep "$poll_retry_sleep"
-  fi
+  echo "Retrying in ${poll_retry_sleep} seconds..."
+  sleep "$poll_retry_sleep"
 done
-
-if [[ -z "${build_id}" ]]; then
-  echo "Error: ${platform} build ${version} (${build}) was not found in App Store Connect." >&2
-  exit 1
-fi
-
-if [[ "${processing_state}" != "VALID" ]]; then
-  echo "Error: Timed out waiting for ${platform} build ${version} (${build}) to become available." >&2
-  exit 1
-fi
 
 if [[ -f "${whattotest_file_path}" ]]; then
   echo "Using What To Test file: ${whattotest_file_path}"
@@ -166,9 +183,11 @@ while IFS= read -r group_name; do
   [[ -n "${group_name}" ]] && available_group_names+=("${group_name}")
 done < <(printf '%s' "${beta_groups_json}" | mise x -- jq -r '.data[].attributes.name // empty')
 
-group_ids_to_submit=()
-group_names_to_submit=()
+requested_group_ids=()
+requested_group_names=()
 requested_external_group_names=()
+requires_internal_readiness=false
+requires_external_readiness=false
 for group_name in "${groups[@]}"; do
   matching_groups_json="$(
     printf '%s' "${beta_groups_json}" \
@@ -191,14 +210,93 @@ for group_name in "${groups[@]}"; do
   fi
 
   group_id="$(printf '%s' "${matching_groups_json}" | mise x -- jq -r '.[0].id // empty')"
-  group_access_all_builds="$(printf '%s' "${matching_groups_json}" | mise x -- jq -r '.[0].attributes.hasAccessToAllBuilds // false')"
   group_is_internal="$(printf '%s' "${matching_groups_json}" | mise x -- jq -r '.[0].attributes.isInternalGroup // false')"
+
+  requested_group_ids+=("${group_id}")
+  requested_group_names+=("${group_name}")
+
+  if [[ "${group_is_internal}" == "true" ]]; then
+    requires_internal_readiness=true
+  else
+    requires_external_readiness=true
+    requested_external_group_names+=("${group_name}")
+  fi
+done
+
+build_beta_detail_json=""
+build_beta_detail_id=""
+internal_build_state=""
+external_build_state=""
+
+while true; do
+  build_beta_detail_json="$(app_store_connect_lookup_build_beta_detail "${build_id}")"
+  build_beta_detail_id="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.id // empty')"
+
+  if [[ -z "${build_beta_detail_id}" ]]; then
+    echo "TestFlight details are not available through the collection endpoint; probing the build-specific endpoint."
+
+    if probed_build_beta_detail_json="$(app_store_connect_probe_build_beta_detail "${build_id}" 2>/dev/null)"; then
+      probed_build_beta_detail_id="$(printf '%s' "${probed_build_beta_detail_json}" | mise x -- jq -r '.id // empty')"
+
+      if [[ -n "${probed_build_beta_detail_id}" ]]; then
+        echo "TestFlight details became available through the build-specific endpoint."
+        build_beta_detail_json="${probed_build_beta_detail_json}"
+      else
+        echo "The build-specific endpoint did not return TestFlight details."
+      fi
+    else
+      echo "The build-specific TestFlight details probe failed; continuing with the existing polling flow."
+    fi
+  fi
+
+  internal_build_state="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.attributes.internalBuildState // empty')"
+  external_build_state="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.attributes.externalBuildState // empty')"
+
+  build_beta_detail_status="$(
+    app_store_connect_build_beta_detail_status_for_groups \
+      "${build_beta_detail_json}" \
+      "${requires_internal_readiness}" \
+      "${requires_external_readiness}"
+  )"
+
+  case "${build_beta_detail_status}" in
+    ready)
+      break
+      ;;
+    failed)
+      echo "Error: ${platform} build ${version} (${build}) entered a TestFlight state that requires user interaction: internal=${internal_build_state:-unknown}, external=${external_build_state:-unknown}" >&2
+      exit 1
+      ;;
+    waiting)
+      ;;
+    *)
+      echo "Error: Unsupported TestFlight readiness classification: ${build_beta_detail_status}" >&2
+      exit 1
+      ;;
+  esac
+
+  if [[ -z "${internal_build_state}" && -z "${external_build_state}" ]]; then
+    echo "${platform} build ${version} (${build}) TestFlight details are not available yet."
+  else
+    echo "${platform} build ${version} (${build}) TestFlight processing states: internal=${internal_build_state:-unknown}, external=${external_build_state:-unknown}"
+  fi
+
+  echo "Retrying in ${poll_retry_sleep} seconds..."
+  sleep "$poll_retry_sleep"
+done
+
+group_ids_to_submit=()
+group_names_to_submit=()
+for group_index in "${!requested_group_ids[@]}"; do
+  group_id="${requested_group_ids[$group_index]}"
+  group_name="${requested_group_names[$group_index]}"
+  group_access_all_builds="$(printf '%s' "${beta_groups_json}" | mise x -- jq -r --arg group_id "${group_id}" '.data[] | select(.id == $group_id) | .attributes.hasAccessToAllBuilds // false')"
+  group_is_internal="$(printf '%s' "${beta_groups_json}" | mise x -- jq -r --arg group_id "${group_id}" '.data[] | select(.id == $group_id) | .attributes.isInternalGroup // false')"
 
   if [[ "${group_is_internal}" == "true" ]]; then
     group_kind="internal"
   else
     group_kind="external"
-    requested_external_group_names+=("${group_name}")
   fi
 
   if [[ "${group_access_all_builds}" == "true" ]]; then
