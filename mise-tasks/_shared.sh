@@ -343,6 +343,96 @@ print_xcresult_build_diagnostics() {
   '
 }
 
+print_xcresult_github_actions_build_issues() {
+  local action="$1"
+  local result_bundle_path="$2"
+  local build_results_json
+
+  [[ "${GITHUB_ACTIONS:-}" == "true" ]] || return 0
+  [[ -d "${result_bundle_path}" ]] || return 0
+
+  if ! build_results_json="$(
+    xcrun xcresulttool get build-results \
+      --path "${result_bundle_path}" \
+      --compact \
+      2>/dev/null
+  )"; then
+    return 0
+  fi
+
+  # shellcheck disable=SC2016
+  printf '%s\n' "${build_results_json}" \
+    | mise x -- jq -r --arg action "${action}" '
+      def command_data:
+        gsub("%"; "%25")
+        | gsub("\\r"; "%0D")
+        | gsub("\\n"; "%0A");
+
+      [
+        (.errors // [])[] | {
+          level: "error",
+          message: ((.message // "") | tostring)
+        }
+      ] + [
+        (.warnings // [])[] | {
+          level: "warning",
+          message: ((.message // "") | tostring)
+        }
+      ]
+      | map(select(.message | length > 0))
+      | unique_by([.level, .message])[]
+      | "::\(.level) title=Xcode \($action) \(.level)::\(.message | command_data)"
+    '
+}
+
+print_xcresult_github_actions_test_failures() {
+  local result_bundle_path="$1"
+  local test_results_json
+
+  [[ "${GITHUB_ACTIONS:-}" == "true" ]] || return 0
+  [[ -d "${result_bundle_path}" ]] || return 0
+
+  if ! test_results_json="$(
+    xcrun xcresulttool get test-results summary \
+      --path "${result_bundle_path}" \
+      --compact \
+      2>/dev/null
+  )"; then
+    return 0
+  fi
+
+  printf '%s\n' "${test_results_json}" \
+    | mise x -- jq -r '
+      def command_data:
+        gsub("%"; "%25")
+        | gsub("\\r"; "%0D")
+        | gsub("\\n"; "%0A");
+
+      def test_failures:
+        if .testFailures == null then
+          []
+        elif (.testFailures | type) == "array" then
+          .testFailures
+        elif (.testFailures | type) == "object" then
+          [.testFailures]
+        else
+          []
+        end;
+
+      [
+        test_failures[] | {
+          target: (.targetName // "unknown"),
+          test: (.testIdentifierString // .testName // "unknown"),
+          message: ((.failureText // "") | tostring)
+        }
+      ]
+      | unique_by([.target, .test, .message])[]
+      | "\(.target) — \(.test)" +
+        (if (.message | length) > 0 then ": \(.message)" else "" end)
+      | "::error title=Failed test::\(. | command_data)"
+    '
+}
+
 print_log_excerpt() {
   local log_path="$1"
 
@@ -363,6 +453,10 @@ print_xcodebuild_diagnostics() {
       print_xcresult_test_diagnostics "${result_bundle_path}"
     fi
     print_xcresult_build_diagnostics "${result_bundle_path}"
+    if [[ "${action}" == "test" ]]; then
+      print_xcresult_github_actions_test_failures "${result_bundle_path}"
+    fi
+    print_xcresult_github_actions_build_issues "${action}" "${result_bundle_path}"
   else
     print_log_excerpt "${log_path}"
   fi
