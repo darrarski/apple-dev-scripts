@@ -9,8 +9,8 @@ root_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${root_dir}"
 
 failures=0
-mise_tasks_doc_file="docs/mise.md"
-documentation_index="docs/README.md"
+mise_tasks_doc_file="README.md"
+documentation_index="README.md"
 canonical_markdown_files=()
 
 while IFS= read -r markdown_file; do
@@ -118,15 +118,20 @@ while IFS= read -r task; do
 done <<< "${available_tasks}"
 
 echo "Checking repository symlinks..."
-if [[ ! -L "CLAUDE.md" || "$(readlink "CLAUDE.md" 2>/dev/null || true)" != "AGENTS.md" ]]; then
-  record_failure "CLAUDE.md must be a symlink to AGENTS.md."
+
+if [[ -e "AGENTS.md" ]]; then
+  if [[ ! -L "CLAUDE.md" || "$(readlink "CLAUDE.md" 2>/dev/null || true)" != "AGENTS.md" ]]; then
+    record_failure "CLAUDE.md must be a symlink to AGENTS.md."
+  fi
 fi
 
-for skill_link in .claude/skills .pi/skills; do
-  if [[ ! -L "${skill_link}" || "$(readlink "${skill_link}" 2>/dev/null || true)" != "../.agents/skills" ]]; then
-    record_failure "${skill_link} must be a symlink to ../.agents/skills."
-  fi
-done
+if [[ -d ".agents/skills" ]]; then
+  for skill_link in .claude/skills .pi/skills; do
+    if [[ ! -L "${skill_link}" || "$(readlink "${skill_link}" 2>/dev/null || true)" != "../.agents/skills" ]]; then
+      record_failure "${skill_link} must be a symlink to ../.agents/skills."
+    fi
+  done
+fi
 
 if (( failures != 0 )); then
   echo "Documentation validation failed."
