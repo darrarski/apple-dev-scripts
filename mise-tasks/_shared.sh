@@ -718,7 +718,11 @@ get_testflight_groups() {
   local env_value
   local groups
 
-  env_value="$(require_env_var "TESTFLIGHT_GROUPS")"
+  if [[ -n "${1:-}" ]]; then
+    env_value="$1"
+  else
+    env_value="$(require_env_var "TESTFLIGHT_GROUPS")"
+  fi
   groups="$(printf '%s' "${env_value}" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | sed '/^$/d')"
 
   if [[ -z "${groups}" ]]; then
@@ -803,7 +807,7 @@ app_store_connect_der_integer_to_jose_hex() {
   printf '%064s' "${hex}" | tr ' ' '0'
 }
 
-app_store_connect_create_jwt() {
+app_store_connect_create_jwt() (
   app_store_connect_require_env
 
   local now expiration_time header payload header_base64 payload_base64 signing_input
@@ -823,13 +827,15 @@ app_store_connect_create_jwt() {
   payload_base64="$(printf '%s' "${payload}" | app_store_connect_base64url)"
   signing_input="${header_base64}.${payload_base64}"
 
-  local der_signature_file
-  der_signature_file="$(mktemp "${TMPDIR:-/tmp}/app-store-connect-jwt-signature.XXXXXX.der")"
-  trap 'rm -f "${der_signature_file}"' RETURN
+  APP_STORE_CONNECT_DER_SIGNATURE_FILE="$(mktemp "${TMPDIR:-/tmp}/app-store-connect-jwt-signature.XXXXXX")"
+  trap 'rm -f "${APP_STORE_CONNECT_DER_SIGNATURE_FILE:-}"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
 
   printf '%s' "${signing_input}" \
     | openssl dgst -binary -sha256 -sign "${APP_STORE_CONNECT_API_PRIVATE_KEY_PATH}" \
-    > "${der_signature_file}"
+    > "${APP_STORE_CONNECT_DER_SIGNATURE_FILE}"
 
   APP_STORE_CONNECT_DER_BYTES=()
   local byte
@@ -837,7 +843,7 @@ app_store_connect_create_jwt() {
     if [[ -n "${byte}" ]]; then
       APP_STORE_CONNECT_DER_BYTES+=("${byte}")
     fi
-  done < <(od -An -tx1 -v "${der_signature_file}" | tr -s '[:space:]' '\n')
+  done < <(od -An -tx1 -v "${APP_STORE_CONNECT_DER_SIGNATURE_FILE}" | tr -s '[:space:]' '\n')
 
   if (( ${#APP_STORE_CONNECT_DER_BYTES[@]} < 8 )) || [[ "${APP_STORE_CONNECT_DER_BYTES[0]}" != "30" ]]; then
     echo "Error: Invalid DER-encoded ECDSA signature." >&2
@@ -892,7 +898,7 @@ app_store_connect_create_jwt() {
   printf '%s.%s\n' \
     "${signing_input}" \
     "$(printf '%b' "${jose_signature_escaped}" | app_store_connect_base64url)"
-}
+)
 
 app_store_connect_api() {
   local method="$1"
@@ -900,15 +906,27 @@ app_store_connect_api() {
   shift 2
 
   local jwt_token
+  local response
+  local curl_status
   jwt_token="$(app_store_connect_create_jwt)"
 
-  curl -fsS \
-    -X "${method}" \
-    -H "Authorization: Bearer ${jwt_token}" \
-    -H "Accept: application/json" \
-    -H "Content-Type: application/json" \
-    "https://api.appstoreconnect.apple.com/v1/${endpoint}" \
-    "$@"
+  curl_status=0
+  response="$(
+    curl --fail-with-body --silent --show-error \
+      -X "${method}" \
+      -H "Authorization: Bearer ${jwt_token}" \
+      -H "Accept: application/json" \
+      -H "Content-Type: application/json" \
+      "https://api.appstoreconnect.apple.com/v1/${endpoint}" \
+      "$@"
+  )" || curl_status=$?
+
+  if (( curl_status != 0 )); then
+    [[ -n "${response}" ]] && printf '%s\n' "${response}" >&2
+    return "${curl_status}"
+  fi
+
+  printf '%s' "${response}"
 }
 
 app_store_connect_get_all_pages() {
@@ -996,4 +1014,60 @@ app_store_connect_lookup_build() {
     --data-urlencode "limit=1" \
     --data-urlencode "fields[builds]=processingState,uploadedDate,version" \
     | mise x -- jq -c '.data[0] // {}'
+}
+
+app_store_connect_lookup_build_beta_detail() {
+  local build_id="$1"
+
+  app_store_connect_api GET "buildBetaDetails" \
+    -G \
+    --data-urlencode "filter[build]=${build_id}" \
+    --data-urlencode "limit=1" \
+    --data-urlencode "fields[buildBetaDetails]=internalBuildState,externalBuildState" \
+    | mise x -- jq -c '.data[0] // {}'
+}
+
+app_store_connect_probe_build_beta_detail() {
+  local build_id="$1"
+  local response
+  local build_beta_detail_json
+
+  if ! response="$(
+    app_store_connect_api GET "builds/${build_id}/buildBetaDetail" \
+      -G \
+      --data-urlencode "fields[buildBetaDetails]=internalBuildState,externalBuildState"
+  )"; then
+    return 1
+  fi
+
+  if ! build_beta_detail_json="$(printf '%s' "${response}" | mise x -- jq -c '.data // {}')" \
+    || [[ -z "${build_beta_detail_json}" ]]
+  then
+    return 1
+  fi
+
+  printf '%s' "${build_beta_detail_json}"
+}
+
+app_store_connect_build_beta_detail_is_ready_for_groups() {
+  local build_beta_detail_json="$1"
+  local requires_internal_readiness="$2"
+  local requires_external_readiness="$3"
+  local build_beta_detail_id
+  local internal_build_state
+  local external_build_state
+
+  build_beta_detail_id="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.id // empty')"
+  internal_build_state="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.attributes.internalBuildState // empty')"
+  external_build_state="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.attributes.externalBuildState // empty')"
+
+  [[ -n "${build_beta_detail_id}" ]] || return 1
+
+  if [[ "${requires_internal_readiness}" == "true" ]]; then
+    [[ -n "${internal_build_state}" && "${internal_build_state}" != "PROCESSING" ]] || return 1
+  fi
+
+  if [[ "${requires_external_readiness}" == "true" ]]; then
+    [[ -n "${external_build_state}" && "${external_build_state}" != "PROCESSING" ]] || return 1
+  fi
 }
