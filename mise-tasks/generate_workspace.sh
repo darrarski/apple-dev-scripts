@@ -37,7 +37,7 @@ mise x -- tuist generate run \
   --cache-profile "$cache_profile" \
   --no-open
 
-# Work around Tuist Copy Module Map issue until proper fix is released 
+# Work around Tuist Copy Module Map issue until proper fix is released
 # See: https://github.com/tuist/tuist/pull/11646
 find "$root_dir/Tuist/.build/tuist-derived/Projects" -name project.pbxproj \
   -exec sed -i '' '/name = "Copy Module Map";/,/};/ s/\\ncp \([^-]\)/\\ncp -f \1/g' {} +
