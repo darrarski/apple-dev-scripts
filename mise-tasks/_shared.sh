@@ -1064,10 +1064,27 @@ app_store_connect_build_beta_detail_is_ready_for_groups() {
   [[ -n "${build_beta_detail_id}" ]] || return 1
 
   if [[ "${requires_internal_readiness}" == "true" ]]; then
-    [[ -n "${internal_build_state}" && "${internal_build_state}" != "PROCESSING" ]] || return 1
+    case "${internal_build_state}" in
+      READY_FOR_BETA_TESTING | IN_BETA_TESTING)
+        ;;
+      *)
+        return 1
+        ;;
+    esac
   fi
 
   if [[ "${requires_external_readiness}" == "true" ]]; then
-    [[ -n "${external_build_state}" && "${external_build_state}" != "PROCESSING" ]] || return 1
+    case "${external_build_state}" in
+      READY_FOR_BETA_SUBMISSION \
+        | WAITING_FOR_BETA_REVIEW \
+        | IN_BETA_REVIEW \
+        | BETA_APPROVED \
+        | READY_FOR_BETA_TESTING \
+        | IN_BETA_TESTING)
+        ;;
+      *)
+        return 1
+        ;;
+    esac
   fi
 }
