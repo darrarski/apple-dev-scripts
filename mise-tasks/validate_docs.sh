@@ -11,6 +11,7 @@ cd "${root_dir}"
 failures=0
 mise_tasks_doc_file="README.md"
 documentation_index="README.md"
+documentation_index_dir="$(dirname "${documentation_index}")"
 canonical_markdown_files=()
 
 while IFS= read -r markdown_file; do
@@ -49,10 +50,17 @@ for documentation_file in "${canonical_markdown_files[@]}"; do
     continue
   fi
 
-  documentation_name="${documentation_file#docs/}"
+  case "${documentation_file}" in
+    "${documentation_index_dir}/"*)
+      documentation_link_target="${documentation_file#"${documentation_index_dir}/"}"
+      ;;
+    *)
+      documentation_link_target="${documentation_file}"
+      ;;
+  esac
 
-  escaped_name="$(printf '%s\n' "${documentation_name}" | sed 's/[][(){}.^$*+?|\\/]/\\&/g')"
-  if ! grep -q -E "\\]\\((\\./)?${escaped_name}([#][^)]*)?\\)" "${documentation_index}"; then
+  escaped_link_target="$(printf '%s\n' "${documentation_link_target}" | sed 's/[][(){}.^$*+?|\\/]/\\&/g')"
+  if ! grep -q -E "\\]\\((\\./)?${escaped_link_target}([#][^)]*)?\\)" "${documentation_index}"; then
     record_failure "${documentation_file} is not linked from ${documentation_index}."
   fi
 done

@@ -308,7 +308,7 @@ Source: [`mise-tasks/deploy.sh`](mise-tasks/deploy.sh)
 Validates the repository's canonical Markdown and instruction surfaces:
 
 1. Lints Markdown and verifies local links and heading fragments with the pinned `rumdl` version.
-2. Verifies that every tracked or non-ignored untracked topic document is linked from [`docs/README.md`](README.md).
+2. Verifies that every tracked or non-ignored untracked topic document is linked from the configured documentation index.
 3. Checks `mise run <task>` references across documentation, agent instructions, GitHub templates, and project skills.
 4. Verifies that every repository task is documented in this file.
 5. Verifies the `AGENTS.md`/`CLAUDE.md` and skill-directory symlink contracts.
