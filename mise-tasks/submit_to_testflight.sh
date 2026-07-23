@@ -64,10 +64,11 @@ echo "Marketing version: ${version}"
 build="${usage_build:-$(get_build_number)}"
 echo "Build number: ${build}"
 
+groups_output="$(get_testflight_groups "${usage_groups:-}")"
 groups=()
 while IFS= read -r group; do
   [[ -n "${group}" ]] && groups+=("${group}")
-done < <(get_testflight_groups "${usage_groups:-}")
+done <<< "${groups_output}"
 
 groups_string=$(printf '%s, ' "${groups[@]}")
 groups_string=${groups_string%, }
