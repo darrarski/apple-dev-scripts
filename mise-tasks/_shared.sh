@@ -1049,26 +1049,34 @@ app_store_connect_probe_build_beta_detail() {
   printf '%s' "${build_beta_detail_json}"
 }
 
-app_store_connect_build_beta_detail_is_ready_for_groups() {
+app_store_connect_build_beta_detail_status_for_groups() {
   local build_beta_detail_json="$1"
   local requires_internal_readiness="$2"
   local requires_external_readiness="$3"
   local build_beta_detail_id
   local internal_build_state
   local external_build_state
+  local status="ready"
 
   build_beta_detail_id="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.id // empty')"
   internal_build_state="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.attributes.internalBuildState // empty')"
   external_build_state="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.attributes.externalBuildState // empty')"
 
-  [[ -n "${build_beta_detail_id}" ]] || return 1
+  if [[ -z "${build_beta_detail_id}" ]]; then
+    printf 'waiting'
+    return
+  fi
 
   if [[ "${requires_internal_readiness}" == "true" ]]; then
     case "${internal_build_state}" in
       READY_FOR_BETA_TESTING | IN_BETA_TESTING)
         ;;
+      PROCESSING_EXCEPTION | MISSING_EXPORT_COMPLIANCE | EXPIRED)
+        printf 'failed'
+        return
+        ;;
       *)
-        return 1
+        status="waiting"
         ;;
     esac
   fi
@@ -1082,9 +1090,19 @@ app_store_connect_build_beta_detail_is_ready_for_groups() {
         | READY_FOR_BETA_TESTING \
         | IN_BETA_TESTING)
         ;;
+      PROCESSING_EXCEPTION \
+        | MISSING_EXPORT_COMPLIANCE \
+        | EXPIRED \
+        | BETA_REJECTED \
+        | NOT_APPLICABLE)
+        printf 'failed'
+        return
+        ;;
       *)
-        return 1
+        status="waiting"
         ;;
     esac
   fi
+
+  printf '%s' "${status}"
 }

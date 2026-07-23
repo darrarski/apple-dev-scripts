@@ -252,13 +252,28 @@ while true; do
   internal_build_state="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.attributes.internalBuildState // empty')"
   external_build_state="$(printf '%s' "${build_beta_detail_json}" | mise x -- jq -r '.attributes.externalBuildState // empty')"
 
-  if app_store_connect_build_beta_detail_is_ready_for_groups \
-    "${build_beta_detail_json}" \
-    "${requires_internal_readiness}" \
-    "${requires_external_readiness}"
-  then
-    break
-  fi
+  build_beta_detail_status="$(
+    app_store_connect_build_beta_detail_status_for_groups \
+      "${build_beta_detail_json}" \
+      "${requires_internal_readiness}" \
+      "${requires_external_readiness}"
+  )"
+
+  case "${build_beta_detail_status}" in
+    ready)
+      break
+      ;;
+    failed)
+      echo "Error: ${platform} build ${version} (${build}) entered a TestFlight state that requires user interaction: internal=${internal_build_state:-unknown}, external=${external_build_state:-unknown}" >&2
+      exit 1
+      ;;
+    waiting)
+      ;;
+    *)
+      echo "Error: Unsupported TestFlight readiness classification: ${build_beta_detail_status}" >&2
+      exit 1
+      ;;
+  esac
 
   if [[ -z "${internal_build_state}" && -z "${external_build_state}" ]]; then
     echo "${platform} build ${version} (${build}) TestFlight details are not available yet."

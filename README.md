@@ -271,7 +271,7 @@ Source: [`mise-tasks/generate_whattotest.sh`](mise-tasks/generate_whattotest.sh)
 
 ### ▶️ Submit to TestFlight
 
-Submits an uploaded build to the groups selected by `--groups` or `TESTFLIGHT_GROUPS`. When any selected group is external, the task also submits the build for TestFlight App Review. If `TestFlight/WhatToTest.en-US.txt` exists, its contents become the `en-US` "What to Test" text. The task applies these notes as soon as the uploaded build is available. It retries build availability and the readiness states required by the selected group kinds every 30 seconds without imposing its own timeout. The caller controls the deadline; cancel a manual run with Ctrl+C.
+Submits an uploaded build to the groups selected by `--groups` or `TESTFLIGHT_GROUPS`. When any selected group is external, the task also submits the build for TestFlight App Review. If `TestFlight/WhatToTest.en-US.txt` exists, its contents become the `en-US` "What to Test" text. The task applies these notes as soon as the uploaded build is available. It retries build availability and states that may become ready without user interaction every 30 seconds without imposing its own timeout. Unknown states remain retryable for forward compatibility. Terminal states and states that require user interaction fail immediately. The caller controls the deadline; cancel a manual run with Ctrl+C.
 
 ```sh-session
 $ mise run submit_to_testflight --platform <platform>
