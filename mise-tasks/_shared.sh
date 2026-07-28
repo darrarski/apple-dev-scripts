@@ -106,6 +106,79 @@ get_log_path() {
   printf '%s/%s.log\n' "${logs_dir}" "${filename}"
 }
 
+retry_with_delay() {
+  local retry_delay="$1"
+  local description="$2"
+  shift 2
+
+  local attempt=1
+  local status
+
+  while true; do
+    printf '%s (attempt %s)...\n' "${description}" "${attempt}"
+
+    if "$@"; then
+      printf '%s succeeded.\n' "${description}"
+      return 0
+    else
+      status="$?"
+    fi
+
+    if (( status > 128 )); then
+      return "${status}"
+    fi
+
+    printf '%s failed with status %s. Retrying in %s seconds...\n' \
+      "${description}" \
+      "${status}" \
+      "${retry_delay}"
+    sleep "${retry_delay}"
+    attempt=$((attempt + 1))
+  done
+}
+
+print_xcode_distribution_diagnostics() {
+  local xcodebuild_log_path="$1"
+  local xcodebuild_log_start_line="$2"
+  local distribution_logs_path
+  local distribution_diagnostic_log=""
+  local candidate
+
+  distribution_logs_path="$(
+    sed -n "${xcodebuild_log_start_line},\$p" "${xcodebuild_log_path}" \
+      | sed -n 's|.*Created bundle at path "\(.*\.xcdistributionlogs\)".*|\1|p' \
+      | tail -n 1
+  )"
+  [[ -n "${distribution_logs_path}" && -d "${distribution_logs_path}" ]] || return 1
+
+  printf 'distribution_diagnostics:\n' >&2
+  printf '  distribution_logs_path: %s\n' "${distribution_logs_path}" >&2
+
+  for candidate in \
+    "${distribution_logs_path}/IDEDistributionPipeline.log" \
+    "${distribution_logs_path}/IDEDistribution.standard.log" \
+    "${distribution_logs_path}/ContentDelivery.log"
+  do
+    if [[ -f "${candidate}" ]]; then
+      distribution_diagnostic_log="${candidate}"
+      break
+    fi
+  done
+
+  if [[ -z "${distribution_diagnostic_log}" ]]; then
+    distribution_diagnostic_log="$(
+      find "${distribution_logs_path}" -type f -name "*.log" \
+        | sort \
+        | head -n 1
+    )"
+  fi
+  [[ -n "${distribution_diagnostic_log}" && -f "${distribution_diagnostic_log}" ]] || return 1
+
+  printf '  diagnostic_log_path: %s\n' "${distribution_diagnostic_log}" >&2
+  printf '  diagnostic_log_excerpt: |\n' >&2
+  tail -n 80 "${distribution_diagnostic_log}" | sed 's/^/    /' >&2
+}
+
 tuist_install() {
   local root_dir
   local log_path
@@ -622,6 +695,194 @@ get_development_team() {
   local app_scheme="${1:-$(get_app_scheme)}"
 
   get_app_build_setting "DEVELOPMENT_TEAM" "${app_scheme}"
+}
+
+ad_hoc_sign_archive() {
+  local archive_path="$1"
+  local platform="$2"
+  local configuration="$3"
+  shift 3
+
+  local -a project_paths=("$@")
+  local sdk
+  local target_build_settings="[]"
+  local project_path
+  local project_build_settings
+  local -a app_paths=()
+  local app_path
+  local -a embedded_dylib_paths=()
+  local -a embedded_framework_paths=()
+  local -a embedded_product_paths=()
+  local product_path
+  local product_name
+  local product_info_plist_path
+  local product_bundle_id
+  local product_build_settings_matches
+  local product_build_settings_count
+  local product_build_settings
+  local project_dir
+  local entitlements_path
+  local -a codesign_arguments
+
+  case "${platform}" in
+    macOS)
+      sdk="macosx"
+      ;;
+    iOS)
+      sdk="iphoneos"
+      ;;
+    *)
+      echo "Error: Unsupported archive platform: ${platform}" >&2
+      return 1
+      ;;
+  esac
+
+  if (( ${#project_paths[@]} == 0 )); then
+    echo "Error: At least one Xcode project is required to resolve archived product entitlements." >&2
+    return 1
+  fi
+
+  for project_path in "${project_paths[@]}"; do
+    if [[ ! -d "${project_path}" ]]; then
+      echo "Error: Xcode project not found: ${project_path}" >&2
+      return 1
+    fi
+
+    if ! project_build_settings="$(
+        xcodebuild \
+          -project "${project_path}" \
+          -alltargets \
+          -configuration "${configuration}" \
+          -sdk "${sdk}" \
+          -showBuildSettings \
+          -json \
+          CODE_SIGNING_ALLOWED=NO
+      )"
+    then
+      echo "Error: Failed to read target build settings from ${project_path}." >&2
+      return 1
+    fi
+
+    target_build_settings="$(
+      printf '%s\n%s\n' "${target_build_settings}" "${project_build_settings}" \
+        | mise x -- jq -sc 'add'
+    )"
+  done
+
+  while IFS= read -r -d '' app_path; do
+    app_paths+=("${app_path}")
+  done < <(find "${archive_path}/Products/Applications" -mindepth 1 -maxdepth 1 -type d -name "*.app" -print0)
+
+  if (( ${#app_paths[@]} != 1 )); then
+    echo "Error: Expected one archived app, found ${#app_paths[@]}." >&2
+    return 1
+  fi
+  app_path="${app_paths[0]}"
+
+  while IFS= read -r -d '' product_path; do
+    embedded_dylib_paths+=("${product_path}")
+  done < <(find "${app_path}" -type f -name "*.dylib" -print0)
+
+  if (( ${#embedded_dylib_paths[@]} > 0 )); then
+    for product_path in "${embedded_dylib_paths[@]}"; do
+      if ! /usr/bin/codesign --force --sign - "${product_path}"; then
+        echo "Error: Failed to ad-hoc-sign embedded library: ${product_path}" >&2
+        return 1
+      fi
+    done
+  fi
+
+  while IFS= read -r -d '' product_path; do
+    embedded_framework_paths+=("${product_path}")
+  done < <(find "${app_path}" -depth -type d -name "*.framework" -print0)
+
+  if (( ${#embedded_framework_paths[@]} > 0 )); then
+    for product_path in "${embedded_framework_paths[@]}"; do
+      if ! /usr/bin/codesign --force --sign - "${product_path}"; then
+        echo "Error: Failed to ad-hoc-sign embedded framework: ${product_path}" >&2
+        return 1
+      fi
+    done
+  fi
+
+  while IFS= read -r -d '' product_path; do
+    embedded_product_paths+=("${product_path}")
+  done < <(
+    find "${app_path}" \
+      -depth \
+      -type d \
+      \( -name "*.appex" -o -name "*.xpc" -o -name "*.app" \) \
+      ! -path "${app_path}" \
+      -print0
+  )
+
+  embedded_product_paths+=("${app_path}")
+
+  for product_path in "${embedded_product_paths[@]}"; do
+    product_name="${product_path##*/}"
+    product_info_plist_path="$(
+      find "${product_path}" \
+        -maxdepth 2 \
+        -type f \
+        -name "Info.plist" \
+        -print \
+        -quit
+    )"
+    if [[ -z "${product_info_plist_path}" ]]; then
+      echo "Error: Info.plist not found for archived product: ${product_path}" >&2
+      return 1
+    fi
+    product_bundle_id="$(
+      plutil -extract CFBundleIdentifier raw "${product_info_plist_path}" 2>/dev/null \
+        || true
+    )"
+    if [[ -z "${product_bundle_id}" ]]; then
+      echo "Error: Bundle identifier not found for archived product: ${product_path}" >&2
+      return 1
+    fi
+
+    # shellcheck disable=SC2016
+    product_build_settings_matches="$(
+      printf '%s' "${target_build_settings}" \
+        | mise x -- jq -c --arg product_bundle_id "${product_bundle_id}" \
+          '[.[] | select(.buildSettings.PRODUCT_BUNDLE_IDENTIFIER == $product_bundle_id) | .buildSettings]'
+    )"
+    product_build_settings_count="$(
+      printf '%s' "${product_build_settings_matches}" \
+        | mise x -- jq -r 'length'
+    )"
+
+    if (( product_build_settings_count != 1 )); then
+      echo "Error: Expected one build-settings match for ${product_name} (${product_bundle_id}), found ${product_build_settings_count}." >&2
+      return 1
+    fi
+    product_build_settings="$(
+      printf '%s' "${product_build_settings_matches}" \
+        | mise x -- jq -c '.[0]'
+    )"
+
+    project_dir="$(printf '%s' "${product_build_settings}" | mise x -- jq -r '.PROJECT_DIR // empty')"
+    entitlements_path="$(printf '%s' "${product_build_settings}" | mise x -- jq -r '.CODE_SIGN_ENTITLEMENTS // empty')"
+    codesign_arguments=(--force --sign - --generate-entitlement-der)
+
+    if [[ -n "${entitlements_path}" ]]; then
+      if [[ "${entitlements_path}" != /* ]]; then
+        entitlements_path="${project_dir}/${entitlements_path}"
+      fi
+      if [[ ! -f "${entitlements_path}" ]]; then
+        echo "Error: Entitlements file not found for ${product_name}: ${entitlements_path}" >&2
+        return 1
+      fi
+      codesign_arguments+=(--entitlements "${entitlements_path}")
+    fi
+
+    if ! /usr/bin/codesign "${codesign_arguments[@]}" "${product_path}"; then
+      echo "Error: Failed to ad-hoc-sign archived product: ${product_path}" >&2
+      return 1
+    fi
+  done
+
+  /usr/bin/codesign --verify --deep --strict --verbose=2 "${app_path}"
 }
 
 get_archive_path() {

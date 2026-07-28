@@ -49,7 +49,7 @@ Scripts that require access to App Store Connect use the following environment v
 |`APP_STORE_CONNECT_API_ISSUER_ID`|App Store Connect private key issuer.|
 |`APP_STORE_CONNECT_API_PRIVATE_KEY_PATH`|Path to App Store Connect private key file.|
 
-Scripts assume Xcode is configured with automatic code signing. Certificates and provisioning profiles are retrieved from the App Store Connect automatically whenever needed.
+Archives skip developer code signing and apply ad-hoc signatures that preserve target entitlements. The automatic distribution export replaces them using App Store Connect credentials and cloud-managed signing. The build machine does not require an Apple Account in Xcode or a local signing identity.
 
 ## 🏗️ Mise Tasks
 
@@ -207,7 +207,7 @@ $ mise run archive_app [--scheme <scheme>] --platform <platform>
 |`--scheme <scheme>`|Xcode scheme. Defaults to `XCODE_APP_SCHEME`.|
 |`--platform <platform>`|`macOS` or `iOS`.|
 
-Requires a generated workspace and App Store Connect credentials. Archives are written to `build/archives`.
+Requires a generated workspace. The archive step does not use App Store Connect credentials. It ad-hoc-signs the app and embedded products using entitlements resolved from targets in the app's generated Xcode project. Archives are written to `build/archives`.
 
 Source: [`mise-tasks/archive_app.sh`](mise-tasks/archive_app.sh)
 
@@ -224,7 +224,7 @@ $ mise run upload_archive [--scheme <scheme>] --platform <platform>
 |`--scheme <scheme>`|Xcode scheme. Defaults to `XCODE_APP_SCHEME`; use the value passed to `archive_app`.|
 |`--platform <platform>`|`macOS` or `iOS`.|
 
-Requires the matching archive and App Store Connect credentials. Exported packages are written to `build/exports`.
+Requires the matching archive and App Store Connect credentials. Export and upload failures are retried every 30 seconds without a script-level attempt limit; cancel a local run manually. The deployment workflow constrains each upload step to 20 minutes. Exported packages are written to `build/exports`.
 
 Source: [`mise-tasks/upload_archive.sh`](mise-tasks/upload_archive.sh)
 
@@ -293,7 +293,7 @@ Source: [`mise-tasks/submit_to_testflight.sh`](mise-tasks/submit_to_testflight.s
 
 Runs the complete local release pipeline: generate the workspace, select and set the next build number, archive and upload iOS and macOS, create a local release tag, generate "What to Test" notes, and submit both builds to `TESTFLIGHT_GROUPS`.
 
-The GitHub Actions deployment gives archive and upload 60 minutes, then passes the non-sensitive version, build number, and bundle identifier to independent iOS and macOS TestFlight submission jobs with a 30-minute limit per platform. The submission matrix runs at most one platform job at a time on the self-hosted runner. Each submission job generates its own "What to Test" notes from the complete Git history; the jobs do not transfer archives or generate the workspace. A submission failure or workflow timeout fails only that platform's job without cancelling the other submission. Rerun the failed or specific platform job to regenerate the notes and retry submission without archiving or uploading again.
+The GitHub Actions deployment gives the archive-and-upload job 60 minutes and constrains each retrying upload step to 20 minutes. It then passes the non-sensitive version, build number, and bundle identifier to independent iOS and macOS TestFlight submission jobs with a 30-minute limit per platform. The submission matrix runs at most one platform job at a time on the self-hosted runner. Each submission job generates its own "What to Test" notes from the complete Git history; the jobs do not transfer archives or generate the workspace. A submission failure or workflow timeout fails only that platform's job without cancelling the other submission. Rerun the failed or specific platform job to regenerate the notes and retry submission without archiving or uploading again.
 
 ```sh-session
 $ mise run deploy
@@ -556,9 +556,11 @@ jobs:
         run: mise run archive_app --platform iOS
 
       - name: Upload archive (macOS)
+        timeout-minutes: 20
         run: mise run upload_archive --platform macOS
 
       - name: Upload archive (iOS)
+        timeout-minutes: 20
         run: mise run upload_archive --platform iOS
 
       - name: Create and push release tag
