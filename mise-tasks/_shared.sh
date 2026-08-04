@@ -697,6 +697,22 @@ get_development_team() {
   get_app_build_setting "DEVELOPMENT_TEAM" "${app_scheme}"
 }
 
+get_product_build_settings_matches() {
+  local target_build_settings="$1"
+  local product_bundle_id="$2"
+  local product_name="$3"
+
+  # shellcheck disable=SC2016
+  printf '%s' "${target_build_settings}" \
+    | mise x -- jq -c \
+      --arg product_bundle_id "${product_bundle_id}" \
+      --arg product_name "${product_name}" \
+      '[.[] | select(
+        .buildSettings.PRODUCT_BUNDLE_IDENTIFIER == $product_bundle_id
+        and .buildSettings.FULL_PRODUCT_NAME == $product_name
+      ) | .buildSettings] | unique'
+}
+
 ad_hoc_sign_archive() {
   local archive_path="$1"
   local platform="$2"
@@ -840,16 +856,11 @@ ad_hoc_sign_archive() {
       return 1
     fi
 
-    # shellcheck disable=SC2016
     product_build_settings_matches="$(
-      printf '%s' "${target_build_settings}" \
-        | mise x -- jq -c \
-          --arg product_bundle_id "${product_bundle_id}" \
-          --arg product_name "${product_name}" \
-          '[.[] | select(
-            .buildSettings.PRODUCT_BUNDLE_IDENTIFIER == $product_bundle_id
-            and .buildSettings.FULL_PRODUCT_NAME == $product_name
-          ) | .buildSettings]'
+      get_product_build_settings_matches \
+        "${target_build_settings}" \
+        "${product_bundle_id}" \
+        "${product_name}"
     )"
     product_build_settings_count="$(
       printf '%s' "${product_build_settings_matches}" \
