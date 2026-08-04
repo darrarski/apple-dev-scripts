@@ -11,8 +11,8 @@ lockfile_platforms = ["macos-arm64"]
 locked_verify_provenance = false
 
 [tools]
-"aqua:crate-ci/typos" = "1.48.0"
-"aqua:jdx/usage" = "3.5.5"
+"aqua:crate-ci/typos" = "1.49.0"
+"aqua:jdx/usage" = "5.0.0"
 "aqua:jqlang/jq" = "1.8.2"
 "aqua:koalaman/shellcheck" = "0.11.0"
-"aqua:rvben/rumdl" = "0.2.37"
+"aqua:rvben/rumdl" = "0.2.50"
