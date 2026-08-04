@@ -820,14 +820,13 @@ ad_hoc_sign_archive() {
 
   for product_path in "${embedded_product_paths[@]}"; do
     product_name="${product_path##*/}"
-    product_info_plist_path="$(
-      find "${product_path}" \
-        -maxdepth 2 \
-        -type f \
-        -name "Info.plist" \
-        -print \
-        -quit
-    )"
+    if [[ -f "${product_path}/Info.plist" ]]; then
+      product_info_plist_path="${product_path}/Info.plist"
+    elif [[ -f "${product_path}/Contents/Info.plist" ]]; then
+      product_info_plist_path="${product_path}/Contents/Info.plist"
+    else
+      product_info_plist_path=""
+    fi
     if [[ -z "${product_info_plist_path}" ]]; then
       echo "Error: Info.plist not found for archived product: ${product_path}" >&2
       return 1
@@ -844,8 +843,13 @@ ad_hoc_sign_archive() {
     # shellcheck disable=SC2016
     product_build_settings_matches="$(
       printf '%s' "${target_build_settings}" \
-        | mise x -- jq -c --arg product_bundle_id "${product_bundle_id}" \
-          '[.[] | select(.buildSettings.PRODUCT_BUNDLE_IDENTIFIER == $product_bundle_id) | .buildSettings]'
+        | mise x -- jq -c \
+          --arg product_bundle_id "${product_bundle_id}" \
+          --arg product_name "${product_name}" \
+          '[.[] | select(
+            .buildSettings.PRODUCT_BUNDLE_IDENTIFIER == $product_bundle_id
+            and .buildSettings.FULL_PRODUCT_NAME == $product_name
+          ) | .buildSettings]'
     )"
     product_build_settings_count="$(
       printf '%s' "${product_build_settings_matches}" \
