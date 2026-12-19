@@ -1,4 +1,4 @@
-min_version = "2026.10.22"
+min_version = "2026.12.13"
 
 [env]
 TUIST_CACHE_CONFIGURATION = "Debug"
