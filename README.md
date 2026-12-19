@@ -345,7 +345,7 @@ Source: [`mise-tasks/lint_spelling.sh`](mise-tasks/lint_spelling.sh)
 
 ### ▶️ Lint Shell Scripts
 
-Runs `shellcheck` against all shell scripts in the repository.
+Runs `shellcheck` against tracked and unignored shell scripts, so local scratch files in ignored directories do not fail the check. Requires a Git working tree.
 
 ```sh-session
 $ mise run lint_shell_scripts
