@@ -978,13 +978,92 @@ get_build_destination() {
   esac
 }
 
+# Selects one iPhone simulator. Reads `xcrun simctl list devices available --json` from stdin.
+# Arguments: an optional simulator name (empty for any name) and `xcrun simctl list devicetypes --json`.
+# Prints `<udid>\t<name>\t<iOS version>`, or nothing if no simulator matches.
+# Prefers the newest iOS runtime, then a booted simulator, then the newest device type.
+# Skips device-specific runtimes, for example `SimRuntime.iOS-27-2-iPhone19-4`.
+select_ios_simulator() {
+  local name="$1"
+  local device_types_json="$2"
+  # shellcheck disable=SC2016 # `$name`, `$device_types`, and others are jq variables.
+  mise x -- jq -r --arg name "${name}" --argjson device_types "${device_types_json}" '
+    # `simctl` lists device types from the newest to the oldest.
+    (
+      $device_types.devicetypes
+      | map(select(.productFamily == "iPhone"))
+      | to_entries
+      | map({key: .value.identifier, value: .key})
+      | from_entries
+    ) as $iphone_type_age
+    | [
+      .devices
+      | to_entries[]
+      | (.key | capture("\\.SimRuntime\\.iOS-(?<version>[0-9]+(-[0-9]+)*)$").version) as $version
+      | .value[]
+      | select($iphone_type_age[.deviceTypeIdentifier] != null)
+      | select($name == "" or .name == $name)
+      | {
+        udid,
+        name,
+        version: ($version | gsub("-"; ".")),
+        runtime: ($version | split("-") | map(tonumber)),
+        booted: (if .state == "Booted" then 1 else 0 end),
+        type_age: $iphone_type_age[.deviceTypeIdentifier]
+      }
+    ]
+    | sort_by([.runtime, .booted, -.type_age, .udid])
+    | last
+    | if . == null then empty else "\(.udid)\t\(.name)\t\(.version)" end
+  '
+}
+
+# Prints `<udid>\t<name>\t<iOS version>` of one available iPhone simulator.
+# The optional argument limits the choice to simulators with that name.
+get_ios_simulator() {
+  local name="${1:-}"
+  local devices_json
+  local device_types_json
+  local simulator
+
+  # NB: Callers run this in a command substitution, where `set -e` may not apply, so check each step explicitly.
+  if ! devices_json="$(xcrun simctl list devices available --json)"; then
+    echo "Error: Could not list iOS simulators." >&2
+    exit 1
+  fi
+  if ! device_types_json="$(xcrun simctl list devicetypes --json)"; then
+    echo "Error: Could not list iOS simulator device types." >&2
+    exit 1
+  fi
+  if ! simulator="$(printf '%s' "${devices_json}" | select_ios_simulator "${name}" "${device_types_json}")"; then
+    echo "Error: Could not select an iOS simulator." >&2
+    exit 1
+  fi
+
+  if [[ -z "${simulator}" ]]; then
+    if [[ -n "${name}" ]]; then
+      echo "Error: No available iPhone simulator named \"${name}\". Change or unset IOS_SIMULATOR_NAME, or create the simulator in Xcode." >&2
+    else
+      echo "Error: No available iPhone simulator. Install an iOS simulator runtime in Xcode." >&2
+    fi
+    exit 1
+  fi
+
+  printf '%s\n' "${simulator}"
+}
+
 get_test_destination() {
   case "$1" in
     macOS)
       printf 'platform=macOS'
       ;;
     iOS)
-      printf 'platform=iOS Simulator,name=%s' "$(require_env_var "IOS_SIMULATOR_NAME")"
+      local udid="${2:-}"
+      if [[ -z "${udid}" ]]; then
+        echo "Error: iOS test destination needs a simulator UDID." >&2
+        exit 1
+      fi
+      printf 'platform=iOS Simulator,id=%s' "${udid}"
       ;;
     *)
       echo "Error: Unsupported platform: $1" >&2

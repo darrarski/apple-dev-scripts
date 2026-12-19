@@ -36,8 +36,13 @@ Repository-wide default environment variables are defined in [`mise.toml`](mise.
 |`TUIST_CACHE_CONFIGURATION`|Tuist binary cache build configuration (eg. Debug, Release, etc.).|
 |`TUIST_CACHE_PROFILE`|Tuist binary cache profile (eg. "only-external", or a custom profile defined by Tuist manifest).|
 |`XCODE_APP_SCHEME`|Default app scheme used by deployment-oriented tasks such as `archive_app` when `--scheme` is not provided.|
-|`IOS_SIMULATOR_NAME`|Default iOS simulator device name used by the `test` task.|
 |`TESTFLIGHT_GROUPS`|Comma-separated default TestFlight groups used by `submit_to_testflight` and `deploy`.|
+
+Optional environment variables:
+
+|Variable|Description|
+|:--|:--|
+|`IOS_SIMULATOR_NAME`|Limits the iOS simulator that the `test` task selects automatically to one device name (eg. "iPhone 17 Pro"). Not set by default. Set it in a Git-ignored `mise.local.toml` file to change it on one machine, or in the shell for a single run.|
 
 Build artifacts produced by repository tasks are stored under the repo-local `build/` directory, which is ignored by git.
 
@@ -146,7 +151,13 @@ $ mise run test [--scheme <scheme>] --platform <platform>
 |Argument|Description|
 |:--|:--|
 |`--scheme <scheme>`|Xcode scheme name. Defaults to `"{WorkspaceName}-Workspace"` derived from the generated workspace file name.|
-|`--platform <platform>`|Platform. "macOS" or "iOS". iOS tests use the `IOS_SIMULATOR_NAME` environment variable to choose the simulator device.|
+|`--platform <platform>`|Platform. "macOS" or "iOS".|
+
+iOS tests run on an available iPhone simulator with a general iOS runtime. The task picks the newest iOS version, then a booted simulator, then the newest iPhone model, and prints its choice. Set `IOS_SIMULATOR_NAME` to limit the choice to simulators with one name:
+
+```sh-session
+$ IOS_SIMULATOR_NAME="iPhone 17 Pro" mise run test --platform iOS
+```
 
 The task expects the workspace is already generated. Derived data is written under the repo-local `build/DerivedData` directory.
 

@@ -7,3 +7,5 @@ locale = "en-us"
 
 [default.extend-words]
 # Add only confirmed intentional project terms that the spelling checker cannot recognize.
+# Apple device identifier used by `xcrun simctl`.
+udid = "udid"

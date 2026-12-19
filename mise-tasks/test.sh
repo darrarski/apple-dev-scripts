@@ -6,7 +6,7 @@
 #USAGE }
 #USAGE complete "scheme" run="mise run --output interleave --quiet list_build_schemes"
 #USAGE flag "--platform <platform>" {
-#USAGE   help "Platform. iOS tests use IOS_SIMULATOR_NAME environment variable."
+#USAGE   help "Platform. iOS tests run on an automatically selected iPhone simulator. Set IOS_SIMULATOR_NAME to limit the choice to one simulator name."
 #USAGE   required #true
 #USAGE   choices "macOS" "iOS"
 #USAGE }
@@ -26,7 +26,15 @@ log_path="$(get_log_path test "${platform}" "${scheme}")"
 
 require_workspace
 require_build_scheme "${scheme}"
-destination="$(get_test_destination "${platform}")"
+
+ios_simulator_udid=""
+ios_simulator_name=""
+ios_simulator_version=""
+if [[ "${platform}" == "iOS" ]]; then
+  ios_simulator="$(get_ios_simulator "${IOS_SIMULATOR_NAME:-}")"
+  IFS=$'\t' read -r ios_simulator_udid ios_simulator_name ios_simulator_version <<<"${ios_simulator}"
+fi
+destination="$(get_test_destination "${platform}" "${ios_simulator_udid}")"
 
 mkdir -p "${derived_data_path}" "$(dirname "${result_bundle_path}")" "$(dirname "${log_path}")"
 rm -rf "${result_bundle_path}"
@@ -35,6 +43,9 @@ rm -rf "${log_path}"
 printf 'derived_data_path: "%s"\n' "${derived_data_path}"
 printf 'result_bundle_path: "%s"\n' "${result_bundle_path}"
 printf 'log_path: "%s"\n' "${log_path}"
+if [[ -n "${ios_simulator_udid}" ]]; then
+  printf 'ios_simulator: "%s (iOS %s, %s)"\n' "${ios_simulator_name}" "${ios_simulator_version}" "${ios_simulator_udid}"
+fi
 
 set +e
 
