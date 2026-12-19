@@ -1,13 +1,12 @@
 #!/usr/bin/env -S usage bash
 # shellcheck shell=bash disable=SC1091,SC2154
-#MISE description="Build using provided scheme and platform with derived data under the repo-local build directory."
+#MISE description="Build using provided scheme for one or every configured platform with derived data under the repo-local build directory."
 #USAGE flag "--scheme <scheme>" {
 #USAGE   help "Xcode scheme name. Defaults to \"{WorkspaceName}-Workspace\" derived from the workspace file name."
 #USAGE }
-#USAGE complete "scheme" run="mise run --output quiet list_build_schemes"
+#USAGE complete "scheme" run="mise run --output interleave --quiet list_build_schemes"
 #USAGE flag "--platform <platform>" {
-#USAGE   help "Platform."
-#USAGE   required #true
+#USAGE   help "Platform. Defaults to every platform listed in XCODE_PLATFORMS."
 #USAGE   choices "macOS" "iOS"
 #USAGE }
 
@@ -17,9 +16,19 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=./_shared.sh
 source "${script_dir}/_shared.sh"
 
+platforms="$(get_task_platforms "${usage_platform:-}")"
+if [[ "${platforms}" == *" "* ]]; then
+  task_args=()
+  if [[ -n "${usage_scheme:-}" ]]; then
+    task_args+=(--scheme "${usage_scheme}")
+  fi
+  run_task_for_each_platform build "${platforms}" ${task_args[@]+"${task_args[@]}"}
+  exit 0
+fi
+
 workspace_path="$(get_workspace_path)"
 scheme="${usage_scheme:-$(get_workspace_scheme)}"
-platform="${usage_platform}"
+platform="${platforms}"
 derived_data_path="$(get_derived_data_path build "${platform}" "${scheme}")"
 result_bundle_path="$(get_result_bundle_path build "${platform}" "${scheme}")"
 log_path="$(get_log_path build "${platform}" "${scheme}")"

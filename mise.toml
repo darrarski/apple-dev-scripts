@@ -1,8 +1,10 @@
+min_version = "2026.12.13"
+
 [env]
 TUIST_CACHE_CONFIGURATION = "Debug"
 TUIST_CACHE_PROFILE = "only-external"
 XCODE_APP_SCHEME = "MyApp"
-IOS_SIMULATOR_NAME = "iPhone 17"
+XCODE_PLATFORMS = "macOS, iOS"
 TESTFLIGHT_GROUPS = "Internal, External"
 
 [settings]
@@ -11,8 +13,8 @@ lockfile_platforms = ["macos-arm64"]
 locked_verify_provenance = false
 
 [tools]
-"aqua:crate-ci/typos" = "1.49.0"
-"aqua:jdx/usage" = "5.0.0"
+"aqua:crate-ci/typos" = "1.53.0"
+"aqua:jdx/usage" = "7.6.1"
 "aqua:jqlang/jq" = "1.8.2"
-"aqua:koalaman/shellcheck" = "0.11.0"
-"aqua:rvben/rumdl" = "0.2.50"
+"aqua:koalaman/shellcheck" = "0.12.0"
+"aqua:rvben/rumdl" = "0.4.2"

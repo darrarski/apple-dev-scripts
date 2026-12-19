@@ -1,4 +1,5 @@
 #!/usr/bin/env -S usage bash
+# shellcheck shell=bash
 #MISE description="Lists all build schemes defined in the workspace."
 #USAGE
 

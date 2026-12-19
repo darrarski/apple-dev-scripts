@@ -30,7 +30,7 @@ get_build_root_dir() {
 
 get_derived_data_path() {
   local derived_data_dir
-  local dirname
+  local dirname=""
   local component
   local sanitized
 
@@ -58,7 +58,7 @@ get_derived_data_path() {
 
 get_result_bundle_path() {
   local results_dir
-  local filename
+  local filename=""
   local component
   local sanitized
 
@@ -83,7 +83,7 @@ get_result_bundle_path() {
 
 get_log_path() {
   local logs_dir
-  local filename
+  local filename=""
   local component
   local sanitized
 
@@ -932,7 +932,7 @@ require_archive() {
 }
 
 list_available_build_schemes() {
-  mise run --output quiet list_build_schemes
+  mise run --output interleave --quiet list_build_schemes
 }
 
 require_build_scheme() {
@@ -944,11 +944,14 @@ require_build_scheme() {
     [[ -n "${scheme}" ]] && available_schemes+=("${scheme}")
   done < <(list_available_build_schemes)
 
-  for scheme in "${available_schemes[@]}"; do
-    if [[ "${scheme}" == "${expected_scheme}" ]]; then
-      return
-    fi
-  done
+  # NB: Bash 3.2 treats "${array[@]}" of an empty array as unbound under `set -u`.
+  if (( ${#available_schemes[@]} > 0 )); then
+    for scheme in "${available_schemes[@]}"; do
+      if [[ "${scheme}" == "${expected_scheme}" ]]; then
+        return
+      fi
+    done
+  fi
 
   echo "Error: Scheme \"${expected_scheme}\" not found." >&2
   if (( ${#available_schemes[@]} > 0 )); then
@@ -958,6 +961,92 @@ require_build_scheme() {
     echo "No build schemes found. Generate the workspace by running: mise run generate_workspace" >&2
   fi
   exit 1
+}
+
+# Prints the platforms listed in XCODE_PLATFORMS on one line, separated by spaces, in the configured order.
+# Fails when the variable is empty or lists a platform other than iOS or macOS.
+get_configured_platforms() {
+  local configured_platforms
+  local entries=()
+  local entry
+  local platforms=()
+  local platform
+
+  configured_platforms="$(require_env_var "XCODE_PLATFORMS")" || exit 1
+  IFS=',' read -r -a entries <<< "${configured_platforms}"
+
+  for entry in ${entries[@]+"${entries[@]}"}; do
+    entry="${entry#"${entry%%[![:space:]]*}"}"
+    entry="${entry%"${entry##*[![:space:]]}"}"
+    [[ -n "${entry}" ]] || continue
+
+    case "${entry}" in
+      iOS | macOS)
+        ;;
+      *)
+        echo "Error: Unsupported platform in XCODE_PLATFORMS: \"${entry}\". Use iOS, macOS, or both." >&2
+        exit 1
+        ;;
+    esac
+
+    for platform in ${platforms[@]+"${platforms[@]}"}; do
+      if [[ "${platform}" == "${entry}" ]]; then
+        continue 2
+      fi
+    done
+    platforms+=("${entry}")
+  done
+
+  if (( ${#platforms[@]} == 0 )); then
+    echo "Error: XCODE_PLATFORMS lists no platform. Use iOS, macOS, or both." >&2
+    exit 1
+  fi
+
+  printf '%s\n' "${platforms[*]}"
+}
+
+# Prints the platforms a task runs for on one line, separated by spaces.
+# With an argument, prints that platform. It must be listed in XCODE_PLATFORMS.
+# Without an argument, prints every platform listed in XCODE_PLATFORMS.
+get_task_platforms() {
+  local requested_platform="${1:-}"
+  local configured_platforms
+  local platforms=()
+  local platform
+
+  configured_platforms="$(get_configured_platforms)" || exit 1
+
+  if [[ -z "${requested_platform}" ]]; then
+    printf '%s\n' "${configured_platforms}"
+    return
+  fi
+
+  read -r -a platforms <<< "${configured_platforms}"
+  for platform in "${platforms[@]}"; do
+    if [[ "${platform}" == "${requested_platform}" ]]; then
+      printf '%s\n' "${requested_platform}"
+      return
+    fi
+  done
+
+  echo "Error: Platform \"${requested_platform}\" is not listed in XCODE_PLATFORMS (${configured_platforms})." >&2
+  exit 1
+}
+
+# Runs `mise run <task> --platform <platform> [<argument>...]` once for each platform, in order.
+# Arguments: the task name, the platforms separated by spaces, then the task arguments.
+# Stops at the first failure.
+run_task_for_each_platform() {
+  local task="$1"
+  local platforms_list="$2"
+  shift 2
+  local platforms=()
+  local platform
+
+  read -r -a platforms <<< "${platforms_list}"
+  for platform in "${platforms[@]}"; do
+    mise run "${task}" --platform "${platform}" "$@"
+  done
 }
 
 get_build_destination() {
@@ -975,13 +1064,92 @@ get_build_destination() {
   esac
 }
 
+# Selects one iPhone simulator. Reads `xcrun simctl list devices available --json` from stdin.
+# Arguments: an optional simulator name (empty for any name) and `xcrun simctl list devicetypes --json`.
+# Prints `<udid>\t<name>\t<iOS version>`, or nothing if no simulator matches.
+# Prefers the newest iOS runtime, then a booted simulator, then the newest device type.
+# Skips device-specific runtimes, for example `SimRuntime.iOS-27-2-iPhone19-4`.
+select_ios_simulator() {
+  local name="$1"
+  local device_types_json="$2"
+  # shellcheck disable=SC2016 # `$name`, `$device_types`, and others are jq variables.
+  mise x -- jq -r --arg name "${name}" --argjson device_types "${device_types_json}" '
+    # `simctl` lists device types from the newest to the oldest.
+    (
+      $device_types.devicetypes
+      | map(select(.productFamily == "iPhone"))
+      | to_entries
+      | map({key: .value.identifier, value: .key})
+      | from_entries
+    ) as $iphone_type_age
+    | [
+      .devices
+      | to_entries[]
+      | (.key | capture("\\.SimRuntime\\.iOS-(?<version>[0-9]+(-[0-9]+)*)$").version) as $version
+      | .value[]
+      | select($iphone_type_age[.deviceTypeIdentifier] != null)
+      | select($name == "" or .name == $name)
+      | {
+        udid,
+        name,
+        version: ($version | gsub("-"; ".")),
+        runtime: ($version | split("-") | map(tonumber)),
+        booted: (if .state == "Booted" then 1 else 0 end),
+        type_age: $iphone_type_age[.deviceTypeIdentifier]
+      }
+    ]
+    | sort_by([.runtime, .booted, -.type_age, .udid])
+    | last
+    | if . == null then empty else "\(.udid)\t\(.name)\t\(.version)" end
+  '
+}
+
+# Prints `<udid>\t<name>\t<iOS version>` of one available iPhone simulator.
+# The optional argument limits the choice to simulators with that name.
+get_ios_simulator() {
+  local name="${1:-}"
+  local devices_json
+  local device_types_json
+  local simulator
+
+  # NB: Callers run this in a command substitution, where `set -e` may not apply, so check each step explicitly.
+  if ! devices_json="$(xcrun simctl list devices available --json)"; then
+    echo "Error: Could not list iOS simulators." >&2
+    exit 1
+  fi
+  if ! device_types_json="$(xcrun simctl list devicetypes --json)"; then
+    echo "Error: Could not list iOS simulator device types." >&2
+    exit 1
+  fi
+  if ! simulator="$(printf '%s' "${devices_json}" | select_ios_simulator "${name}" "${device_types_json}")"; then
+    echo "Error: Could not select an iOS simulator." >&2
+    exit 1
+  fi
+
+  if [[ -z "${simulator}" ]]; then
+    if [[ -n "${name}" ]]; then
+      echo "Error: No available iPhone simulator named \"${name}\". Change or unset IOS_SIMULATOR_NAME, or create the simulator in Xcode." >&2
+    else
+      echo "Error: No available iPhone simulator. Install an iOS simulator runtime in Xcode." >&2
+    fi
+    exit 1
+  fi
+
+  printf '%s\n' "${simulator}"
+}
+
 get_test_destination() {
   case "$1" in
     macOS)
       printf 'platform=macOS'
       ;;
     iOS)
-      printf 'platform=iOS Simulator,name=%s' "$(require_env_var "IOS_SIMULATOR_NAME")"
+      local udid="${2:-}"
+      if [[ -z "${udid}" ]]; then
+        echo "Error: iOS test destination needs a simulator UDID." >&2
+        exit 1
+      fi
+      printf 'platform=iOS Simulator,id=%s' "${udid}"
       ;;
     *)
       echo "Error: Unsupported platform: $1" >&2
@@ -1214,7 +1382,7 @@ app_store_connect_get_all_pages() {
   all_data_json='[]'
 
   while :; do
-    response="$(app_store_connect_api GET "${endpoint}" "${request_args[@]}")"
+    response="$(app_store_connect_api GET "${endpoint}" ${request_args[@]+"${request_args[@]}"})"
     page_data="$(printf '%s' "${response}" | mise x -- jq -c '.data // []')"
     all_data_json="$(printf '%s\n%s\n' "${all_data_json}" "${page_data}" | mise x -- jq -sc '.[0] + .[1]')"
 
@@ -1224,6 +1392,7 @@ app_store_connect_get_all_pages() {
     fi
 
     endpoint="${next_url#https://api.appstoreconnect.apple.com/v1/}"
+    # The next URL already carries the query. NB: Bash 3.2 treats "${array[@]}" of an empty array as unbound under `set -u`.
     request_args=()
   done
 

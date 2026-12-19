@@ -1,13 +1,12 @@
 #!/usr/bin/env -S usage bash
 # shellcheck shell=bash disable=SC1091,SC2154
-#MISE description="Archives the app for the selected platform under the repo-local build directory."
+#MISE description="Archives the app for one or every configured platform under the repo-local build directory."
 #USAGE flag "--scheme <scheme>" {
 #USAGE   help "Xcode scheme name. Defaults to XCODE_APP_SCHEME."
 #USAGE }
-#USAGE complete "scheme" run="mise run --output quiet list_build_schemes"
+#USAGE complete "scheme" run="mise run --output interleave --quiet list_build_schemes"
 #USAGE flag "--platform <platform>" {
-#USAGE   help "Platform."
-#USAGE   required #true
+#USAGE   help "Platform. Defaults to every platform listed in XCODE_PLATFORMS."
 #USAGE   choices "iOS" "macOS"
 #USAGE }
 
@@ -17,9 +16,19 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=./_shared.sh
 source "${script_dir}/_shared.sh"
 
+platforms="$(get_task_platforms "${usage_platform:-}")"
+if [[ "${platforms}" == *" "* ]]; then
+  task_args=()
+  if [[ -n "${usage_scheme:-}" ]]; then
+    task_args+=(--scheme "${usage_scheme}")
+  fi
+  run_task_for_each_platform archive_app "${platforms}" ${task_args[@]+"${task_args[@]}"}
+  exit 0
+fi
+
 scheme="${usage_scheme:-$(get_app_scheme)}"
 workspace_path="$(get_workspace_path)"
-platform="${usage_platform}"
+platform="${platforms}"
 archive_path="$(get_archive_path "${platform}" "${scheme}")"
 derived_data_path="$(get_derived_data_path archive "${platform}" "${scheme}")"
 result_bundle_path="$(get_result_bundle_path archive "${platform}" "${scheme}")"
