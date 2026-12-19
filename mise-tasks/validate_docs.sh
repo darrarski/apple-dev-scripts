@@ -42,7 +42,7 @@ available_tasks="$(mise tasks --no-global --name-only | sort -u)"
 
 mise_task_exists() {
   local task="$1"
-  printf '%s\n' "${available_tasks}" | grep -Fxq "${task}"
+  grep -Fxq "${task}" <<< "${available_tasks}"
 }
 
 record_failure() {

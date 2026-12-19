@@ -329,7 +329,7 @@ for group_index in "${!requested_group_ids[@]}"; do
       | mise x -- jq -r '.data[].id // empty'
   )"
 
-  if printf '%s\n' "${group_build_ids}" | grep -Fxq "${build_id}"; then
+  if grep -Fxq "${build_id}" <<< "${group_build_ids}"; then
     echo "Skipping group \"${group_name}\": ${platform} build ${version} (${build}) is already assigned."
     continue
   fi
