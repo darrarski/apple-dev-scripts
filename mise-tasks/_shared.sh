@@ -1382,7 +1382,7 @@ app_store_connect_get_all_pages() {
   all_data_json='[]'
 
   while :; do
-    response="$(app_store_connect_api GET "${endpoint}" "${request_args[@]}")"
+    response="$(app_store_connect_api GET "${endpoint}" ${request_args[@]+"${request_args[@]}"})"
     page_data="$(printf '%s' "${response}" | mise x -- jq -c '.data // []')"
     all_data_json="$(printf '%s\n%s\n' "${all_data_json}" "${page_data}" | mise x -- jq -sc '.[0] + .[1]')"
 
@@ -1392,6 +1392,7 @@ app_store_connect_get_all_pages() {
     fi
 
     endpoint="${next_url#https://api.appstoreconnect.apple.com/v1/}"
+    # The next URL already carries the query. NB: Bash 3.2 treats "${array[@]}" of an empty array as unbound under `set -u`.
     request_args=()
   done
 
