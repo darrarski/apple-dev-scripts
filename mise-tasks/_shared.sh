@@ -963,6 +963,92 @@ require_build_scheme() {
   exit 1
 }
 
+# Prints the platforms listed in XCODE_PLATFORMS on one line, separated by spaces, in the configured order.
+# Fails when the variable is empty or lists a platform other than iOS or macOS.
+get_configured_platforms() {
+  local configured_platforms
+  local entries=()
+  local entry
+  local platforms=()
+  local platform
+
+  configured_platforms="$(require_env_var "XCODE_PLATFORMS")" || exit 1
+  IFS=',' read -r -a entries <<< "${configured_platforms}"
+
+  for entry in ${entries[@]+"${entries[@]}"}; do
+    entry="${entry#"${entry%%[![:space:]]*}"}"
+    entry="${entry%"${entry##*[![:space:]]}"}"
+    [[ -n "${entry}" ]] || continue
+
+    case "${entry}" in
+      iOS | macOS)
+        ;;
+      *)
+        echo "Error: Unsupported platform in XCODE_PLATFORMS: \"${entry}\". Use iOS, macOS, or both." >&2
+        exit 1
+        ;;
+    esac
+
+    for platform in ${platforms[@]+"${platforms[@]}"}; do
+      if [[ "${platform}" == "${entry}" ]]; then
+        continue 2
+      fi
+    done
+    platforms+=("${entry}")
+  done
+
+  if (( ${#platforms[@]} == 0 )); then
+    echo "Error: XCODE_PLATFORMS lists no platform. Use iOS, macOS, or both." >&2
+    exit 1
+  fi
+
+  printf '%s\n' "${platforms[*]}"
+}
+
+# Prints the platforms a task runs for on one line, separated by spaces.
+# With an argument, prints that platform. It must be listed in XCODE_PLATFORMS.
+# Without an argument, prints every platform listed in XCODE_PLATFORMS.
+get_task_platforms() {
+  local requested_platform="${1:-}"
+  local configured_platforms
+  local platforms=()
+  local platform
+
+  configured_platforms="$(get_configured_platforms)" || exit 1
+
+  if [[ -z "${requested_platform}" ]]; then
+    printf '%s\n' "${configured_platforms}"
+    return
+  fi
+
+  read -r -a platforms <<< "${configured_platforms}"
+  for platform in "${platforms[@]}"; do
+    if [[ "${platform}" == "${requested_platform}" ]]; then
+      printf '%s\n' "${requested_platform}"
+      return
+    fi
+  done
+
+  echo "Error: Platform \"${requested_platform}\" is not listed in XCODE_PLATFORMS (${configured_platforms})." >&2
+  exit 1
+}
+
+# Runs `mise run <task> --platform <platform> [<argument>...]` once for each platform, in order.
+# Arguments: the task name, the platforms separated by spaces, then the task arguments.
+# Stops at the first failure.
+run_task_for_each_platform() {
+  local task="$1"
+  local platforms_list="$2"
+  shift 2
+  local platforms=()
+  local platform
+
+  read -r -a platforms <<< "${platforms_list}"
+  for platform in "${platforms[@]}"; do
+    mise run "${task}" --platform "${platform}" "$@"
+  done
+}
+
 get_build_destination() {
   case "$1" in
     macOS)

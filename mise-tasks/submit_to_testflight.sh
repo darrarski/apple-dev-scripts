@@ -1,9 +1,8 @@
 #!/usr/bin/env -S usage bash
 # shellcheck shell=bash disable=SC1091,SC2016,SC2154
-#MISE description="Submits app build to configured TestFlight beta groups."
+#MISE description="Submits app build for one or every configured platform to configured TestFlight beta groups."
 #USAGE flag "--platform <platform>" {
-#USAGE   help "Platform."
-#USAGE   required #true
+#USAGE   help "Platform. Defaults to every platform listed in XCODE_PLATFORMS."
 #USAGE   choices "iOS" "macOS"
 #USAGE }
 #USAGE flag "--version <version>" {
@@ -25,7 +24,26 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=./_shared.sh
 source "${script_dir}/_shared.sh"
 
-platform="${usage_platform}"
+platforms="$(get_task_platforms "${usage_platform:-}")"
+if [[ "${platforms}" == *" "* ]]; then
+  task_args=()
+  if [[ -n "${usage_version:-}" ]]; then
+    task_args+=(--version "${usage_version}")
+  fi
+  if [[ -n "${usage_build:-}" ]]; then
+    task_args+=(--build "${usage_build}")
+  fi
+  if [[ -n "${usage_bundle_id:-}" ]]; then
+    task_args+=(--bundle-id "${usage_bundle_id}")
+  fi
+  if [[ -n "${usage_groups:-}" ]]; then
+    task_args+=(--groups "${usage_groups}")
+  fi
+  run_task_for_each_platform submit_to_testflight "${platforms}" ${task_args[@]+"${task_args[@]}"}
+  exit 0
+fi
+
+platform="${platforms}"
 
 report_testflight_submission_failure() {
   local status="$?"

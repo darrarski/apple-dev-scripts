@@ -4,6 +4,7 @@ min_version = "2026.10.22"
 TUIST_CACHE_CONFIGURATION = "Debug"
 TUIST_CACHE_PROFILE = "only-external"
 XCODE_APP_SCHEME = "MyApp"
+XCODE_PLATFORMS = "macOS, iOS"
 TESTFLIGHT_GROUPS = "Internal, External"
 
 [settings]

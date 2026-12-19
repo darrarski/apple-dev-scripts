@@ -1,13 +1,12 @@
 #!/usr/bin/env -S usage bash
 # shellcheck shell=bash disable=SC1091,SC2154
-#MISE description="Uploads the archived app for the selected platform to App Store Connect from the repo-local build directory."
+#MISE description="Uploads the archived app for one or every configured platform to App Store Connect from the repo-local build directory."
 #USAGE flag "--scheme <scheme>" {
 #USAGE   help "Xcode scheme name. Defaults to XCODE_APP_SCHEME."
 #USAGE }
 #USAGE complete "scheme" run="mise run --output interleave --quiet list_build_schemes"
 #USAGE flag "--platform <platform>" {
-#USAGE   help "Platform."
-#USAGE   required #true
+#USAGE   help "Platform. Defaults to every platform listed in XCODE_PLATFORMS."
 #USAGE   choices "iOS" "macOS"
 #USAGE }
 
@@ -17,10 +16,20 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=./_shared.sh
 source "${script_dir}/_shared.sh"
 
+platforms="$(get_task_platforms "${usage_platform:-}")"
+if [[ "${platforms}" == *" "* ]]; then
+  task_args=()
+  if [[ -n "${usage_scheme:-}" ]]; then
+    task_args+=(--scheme "${usage_scheme}")
+  fi
+  run_task_for_each_platform upload_archive "${platforms}" ${task_args[@]+"${task_args[@]}"}
+  exit 0
+fi
+
 app_store_connect_require_env
 
 scheme="${usage_scheme:-$(get_app_scheme)}"
-platform="${usage_platform}"
+platform="${platforms}"
 archive_path="$(get_archive_path "${platform}" "${scheme}")"
 export_path="$(get_export_path "${platform}" "${scheme}")"
 log_path="$(get_log_path upload_archive "${platform}" "${scheme}")"
