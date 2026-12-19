@@ -12,7 +12,8 @@ failures=0
 mise_tasks_doc_file="README.md"
 # Index of the top-level docs directory. Each docs subdirectory is indexed by its own README.md.
 documentation_index="README.md"
-# Git pathspecs of Markdown files that all checks below skip, except the Markdown lint.
+# Git pathspecs of Markdown files that the documentation index and `mise run` reference checks skip.
+# The Markdown lint and the project skill checks still cover them.
 # Example: ("docs/superpowers/specs" "docs/superpowers/plans") for temporary plans.
 excluded_markdown_paths=()
 # Symlinks to .agents/skills required when the directory exists, one for each coding agent.

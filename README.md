@@ -238,7 +238,7 @@ $ mise run upload_archive [--scheme <scheme>] [--platform <platform>]
 |`--scheme <scheme>`|Xcode scheme. Defaults to `XCODE_APP_SCHEME`; use the value passed to `archive_app`.|
 |`--platform <platform>`|`macOS` or `iOS`. Defaults to every platform listed in `XCODE_PLATFORMS`.|
 
-Requires the matching archive and App Store Connect credentials. Export and upload failures are retried every 30 seconds without a script-level attempt limit; cancel a local run manually. The deployment workflow constrains the upload step to 40 minutes, which allows 20 minutes for each of two platforms. Exported packages are written to `build/exports`.
+Requires the matching archive and App Store Connect credentials. Export and upload failures are retried every 30 seconds without a script-level attempt limit; cancel a local run manually. The deployment workflow constrains the upload step to 40 minutes in total. The platforms share this limit, so a slow upload for one platform leaves less time for the next. Exported packages are written to `build/exports`.
 
 Source: [`mise-tasks/upload_archive.sh`](mise-tasks/upload_archive.sh)
 
@@ -342,7 +342,7 @@ Validates the repository's canonical Markdown and instruction surfaces:
 $ mise run validate_docs
 ```
 
-Variables at the top of the script configure the file that documents the tasks (`mise_tasks_doc_file`), the index of the `docs/` directory (`documentation_index`), Git pathspecs of Markdown files that every check except the Markdown lint skips (`excluded_markdown_paths`), such as temporary plans in `docs/superpowers/plans`, and the symlinks to `.agents/skills` that the repository requires (`skill_directory_links`).
+Variables at the top of the script configure the file that documents the tasks (`mise_tasks_doc_file`), the index of the `docs/` directory (`documentation_index`), Git pathspecs of Markdown files that the documentation index and `mise run` reference checks skip (`excluded_markdown_paths`), such as temporary plans in `docs/superpowers/plans`, and the symlinks to `.agents/skills` that the repository requires (`skill_directory_links`).
 
 Source: [`mise-tasks/validate_docs.sh`](mise-tasks/validate_docs.sh)
 
