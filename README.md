@@ -317,6 +317,16 @@ Requires the release environment and App Store Connect credentials described abo
 
 Source: [`mise-tasks/deploy.sh`](mise-tasks/deploy.sh)
 
+### ▶️ Verify
+
+Runs the local merge gate: `validate_docs`, `lint_spelling`, `lint_shell_scripts`, `generate_workspace`, and `test` for every platform listed in `XCODE_PLATFORMS`. Stops at the first failure.
+
+```sh-session
+$ mise run verify
+```
+
+Source: [`mise-tasks/verify.sh`](mise-tasks/verify.sh)
+
 ### ▶️ Validate Documentation
 
 Validates the repository's canonical Markdown and instruction surfaces:
