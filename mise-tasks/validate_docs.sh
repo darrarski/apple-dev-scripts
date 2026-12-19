@@ -1,6 +1,6 @@
 #!/usr/bin/env -S usage bash
 # shellcheck shell=bash
-#MISE description="Validate canonical Markdown, documentation indexing, Mise references, and repository symlinks."
+#MISE description="Validate canonical Markdown, documentation indexes, Mise references, project skills, and repository symlinks."
 #USAGE
 
 set -euo pipefail
@@ -10,9 +10,19 @@ cd "${root_dir}"
 
 failures=0
 mise_tasks_doc_file="README.md"
+# Index of the top-level docs directory. Each docs subdirectory is indexed by its own README.md.
 documentation_index="README.md"
-documentation_index_dir="$(dirname "${documentation_index}")"
+# Git pathspecs of Markdown files that all checks below skip, except the Markdown lint.
+# Example: ("docs/superpowers/specs" "docs/superpowers/plans") for temporary plans.
+excluded_markdown_paths=()
+# Symlinks to .agents/skills required when the directory exists, one for each coding agent.
+skill_directory_links=(".claude/skills" ".pi/skills")
 canonical_markdown_files=()
+
+excluded_markdown_pathspecs=()
+for excluded_markdown_path in ${excluded_markdown_paths[@]+"${excluded_markdown_paths[@]}"}; do
+  excluded_markdown_pathspecs+=(":(exclude)${excluded_markdown_path}")
+done
 
 while IFS= read -r markdown_file; do
   [[ -n "${markdown_file}" ]] && canonical_markdown_files+=("${markdown_file}")
@@ -23,6 +33,7 @@ done < <(
     docs \
     .github \
     .agents/skills \
+    ${excluded_markdown_pathspecs[@]+"${excluded_markdown_pathspecs[@]}"} \
     | awk '/\.md$/' \
     | sort
 )
@@ -44,15 +55,39 @@ if ! mise x -- rumdl check .; then
   failures=1
 fi
 
+# Prints the index file of a documentation directory.
+get_directory_index() {
+  if [[ "$1" == "docs" ]]; then
+    printf '%s\n' "${documentation_index}"
+  else
+    printf '%s/README.md\n' "$1"
+  fi
+}
+
 echo "Checking documentation index coverage..."
+# Every document under docs must be linked from the index of its own directory.
+# The README.md of every docs subdirectory must be linked from the index of its parent directory.
 for documentation_file in "${canonical_markdown_files[@]}"; do
   if [[ "${documentation_file}" != docs/*.md || "${documentation_file}" == "${documentation_index}" ]]; then
     continue
   fi
 
+  documentation_file_dir="$(dirname "${documentation_file}")"
+  if [[ "$(basename "${documentation_file}")" == "README.md" && "${documentation_file_dir}" != "docs" ]]; then
+    index_file="$(get_directory_index "$(dirname "${documentation_file_dir}")")"
+  else
+    index_file="$(get_directory_index "${documentation_file_dir}")"
+  fi
+
+  if [[ ! -f "${index_file}" ]]; then
+    record_failure "${documentation_file} has no index file ${index_file}."
+    continue
+  fi
+
+  index_dir="$(dirname "${index_file}")"
   case "${documentation_file}" in
-    "${documentation_index_dir}/"*)
-      documentation_link_target="${documentation_file#"${documentation_index_dir}/"}"
+    "${index_dir}/"*)
+      documentation_link_target="${documentation_file#"${index_dir}/"}"
       ;;
     *)
       documentation_link_target="${documentation_file}"
@@ -60,8 +95,8 @@ for documentation_file in "${canonical_markdown_files[@]}"; do
   esac
 
   escaped_link_target="$(printf '%s\n' "${documentation_link_target}" | sed 's/[][(){}.^$*+?|\\/]/\\&/g')"
-  if ! grep -q -E "\\]\\((\\./)?${escaped_link_target}([#][^)]*)?\\)" "${documentation_index}"; then
-    record_failure "${documentation_file} is not linked from ${documentation_index}."
+  if ! grep -q -E "\\]\\((\\./)?${escaped_link_target}([#][^)]*)?\\)" "${index_file}"; then
+    record_failure "${documentation_file} is not linked from ${index_file}."
   fi
 done
 
@@ -125,6 +160,33 @@ while IFS= read -r task; do
   fi
 done <<< "${available_tasks}"
 
+echo "Checking project skills..."
+# Every skill directory must contain a SKILL.md whose front matter has a name equal to
+# the directory name and a non-empty description.
+for skill_dir in .agents/skills/*/; do
+  [[ -d "${skill_dir}" ]] || continue
+  skill_dir="${skill_dir%/}"
+  skill_name="$(basename "${skill_dir}")"
+  skill_file="${skill_dir}/SKILL.md"
+
+  if [[ ! -f "${skill_file}" ]]; then
+    record_failure "${skill_dir} has no SKILL.md."
+    continue
+  fi
+
+  front_matter="$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } NR > 1 { print }' "${skill_file}")"
+  front_matter_name="$(printf '%s\n' "${front_matter}" | sed -n 's/^name:[[:space:]]*//p' | head -n 1)"
+  front_matter_description="$(printf '%s\n' "${front_matter}" | sed -n 's/^description:[[:space:]]*//p' | head -n 1)"
+
+  if [[ "${front_matter_name}" != "${skill_name}" ]]; then
+    record_failure "${skill_file} front matter name must be ${skill_name}."
+  fi
+
+  if [[ -z "${front_matter_description}" ]]; then
+    record_failure "${skill_file} front matter needs a description."
+  fi
+done
+
 echo "Checking repository symlinks..."
 
 if [[ -e "AGENTS.md" ]]; then
@@ -134,7 +196,7 @@ if [[ -e "AGENTS.md" ]]; then
 fi
 
 if [[ -d ".agents/skills" ]]; then
-  for skill_link in .claude/skills .pi/skills; do
+  for skill_link in ${skill_directory_links[@]+"${skill_directory_links[@]}"}; do
     if [[ ! -L "${skill_link}" || "$(readlink "${skill_link}" 2>/dev/null || true)" != "../.agents/skills" ]]; then
       record_failure "${skill_link} must be a symlink to ../.agents/skills."
     fi

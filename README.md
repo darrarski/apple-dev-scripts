@@ -322,14 +322,17 @@ Source: [`mise-tasks/deploy.sh`](mise-tasks/deploy.sh)
 Validates the repository's canonical Markdown and instruction surfaces:
 
 1. Lints Markdown and verifies local links and heading fragments with the pinned `rumdl` version.
-2. Verifies that every tracked or non-ignored untracked topic document is linked from the configured documentation index.
+2. Verifies that every tracked or non-ignored untracked document in `docs/` is linked from the index of its directory. The configured documentation index covers `docs/` itself; each subdirectory, such as `docs/decisions/`, is indexed by its own `README.md`, which must be linked from the index of its parent directory.
 3. Checks `mise run <task>` references across documentation, agent instructions, GitHub templates, and project skills.
 4. Verifies that every repository task is documented in this file.
-5. Verifies the `AGENTS.md`/`CLAUDE.md` and skill-directory symlink contracts.
+5. Verifies that every project skill in `.agents/skills` has a `SKILL.md` whose front matter `name` matches its directory name and whose `description` is not empty.
+6. Verifies the `AGENTS.md`/`CLAUDE.md` and skill-directory symlink contracts.
 
 ```sh-session
 $ mise run validate_docs
 ```
+
+Variables at the top of the script configure the file that documents the tasks (`mise_tasks_doc_file`), the index of the `docs/` directory (`documentation_index`), Git pathspecs of Markdown files that every check except the Markdown lint skips (`excluded_markdown_paths`), such as temporary plans in `docs/superpowers/plans`, and the symlinks to `.agents/skills` that the repository requires (`skill_directory_links`).
 
 Source: [`mise-tasks/validate_docs.sh`](mise-tasks/validate_docs.sh)
 
