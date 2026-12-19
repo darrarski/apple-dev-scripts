@@ -12,7 +12,7 @@ source "${script_dir}/_shared.sh"
 
 app_store_connect_require_env
 
-mise run generate_workspace
+mise run generate_workspace --cache-profile none
 mise run set_next_build_number
 mise run archive_app --platform macOS
 mise run archive_app --platform iOS

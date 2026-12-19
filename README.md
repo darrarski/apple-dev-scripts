@@ -77,7 +77,7 @@ Uses Tuist to:
 |:--|:--|
 |`--no-inspect`|Skip inspecting implicit and redundant dependencies in Tuist projects.|
 |`--no-install`|Skip installing any remote content (e.g. dependencies).|
-|`--cache-profile <cache-profile>`|Tuist cache profile. Defaults to the value of `TUIST_CACHE_PROFILE` environment variable.|
+|`--cache-profile <cache-profile>`|Tuist cache profile. Defaults to the value of `TUIST_CACHE_PROFILE` environment variable. Use `none` to build all targets from sources, as release archives require.|
 |`--open`|Open generated workspace.|
 
 Source: [`mise-tasks/generate_workspace.sh`](mise-tasks/generate_workspace.sh)
@@ -207,7 +207,7 @@ $ mise run archive_app [--scheme <scheme>] --platform <platform>
 |`--scheme <scheme>`|Xcode scheme. Defaults to `XCODE_APP_SCHEME`.|
 |`--platform <platform>`|`macOS` or `iOS`.|
 
-Requires a generated workspace. The archive step does not use App Store Connect credentials. It ad-hoc-signs the app and embedded products using entitlements resolved from targets in the app's generated Xcode project. Archives are written to `build/archives`.
+Requires a generated workspace. Generate it with `--cache-profile none` before archiving, because Tuist substitutes cached binaries regardless of the build configuration and the release archive would embed Debug binaries from a warmed cache. The archive step does not use App Store Connect credentials. It ad-hoc-signs the app and embedded products using entitlements resolved from targets in the app's generated Xcode project. Archives are written to `build/archives`.
 
 Source: [`mise-tasks/archive_app.sh`](mise-tasks/archive_app.sh)
 
@@ -291,7 +291,7 @@ Source: [`mise-tasks/submit_to_testflight.sh`](mise-tasks/submit_to_testflight.s
 
 ### ▶️ Deploy
 
-Runs the complete local release pipeline: generate the workspace, select and set the next build number, archive and upload iOS and macOS, create a local release tag, generate "What to Test" notes, and submit both builds to `TESTFLIGHT_GROUPS`.
+Runs the complete local release pipeline: generate the workspace from sources with cache profile `none`, select and set the next build number, archive and upload iOS and macOS, create a local release tag, generate "What to Test" notes, and submit both builds to `TESTFLIGHT_GROUPS`.
 
 The GitHub Actions deployment gives the archive-and-upload job 60 minutes and constrains each retrying upload step to 20 minutes. It then passes the non-sensitive version, build number, and bundle identifier to independent iOS and macOS TestFlight submission jobs with a 30-minute limit per platform. The submission matrix runs at most one platform job at a time on the self-hosted runner. Each submission job generates its own "What to Test" notes from the complete Git history; the jobs do not transfer archives or generate the workspace. A submission failure or workflow timeout fails only that platform's job without cancelling the other submission. Rerun the failed or specific platform job to regenerate the notes and retry submission without archiving or uploading again.
 
@@ -539,7 +539,7 @@ jobs:
           app-store-connect-api-private-key: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
 
       - name: Generate workspace
-        run: mise run generate_workspace
+        run: mise run generate_workspace --cache-profile none
 
       - name: Configure git identity
         run: |
