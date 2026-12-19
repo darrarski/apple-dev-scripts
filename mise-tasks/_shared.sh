@@ -932,7 +932,7 @@ require_archive() {
 }
 
 list_available_build_schemes() {
-  mise run --output quiet list_build_schemes
+  mise run --output interleave --quiet list_build_schemes
 }
 
 require_build_scheme() {

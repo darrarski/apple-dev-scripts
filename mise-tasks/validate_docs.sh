@@ -27,7 +27,7 @@ done < <(
     | sort
 )
 
-available_tasks="$(mise tasks -l | awk '{print $1}' | sort -u)"
+available_tasks="$(mise tasks --no-global --name-only | sort -u)"
 
 mise_task_exists() {
   local task="$1"

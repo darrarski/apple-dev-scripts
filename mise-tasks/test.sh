@@ -4,7 +4,7 @@
 #USAGE flag "--scheme <scheme>" {
 #USAGE   help "Xcode scheme name. Defaults to \"{WorkspaceName}-Workspace\" derived from the workspace file name."
 #USAGE }
-#USAGE complete "scheme" run="mise run --output quiet list_build_schemes"
+#USAGE complete "scheme" run="mise run --output interleave --quiet list_build_schemes"
 #USAGE flag "--platform <platform>" {
 #USAGE   help "Platform. iOS tests use IOS_SIMULATOR_NAME environment variable."
 #USAGE   required #true

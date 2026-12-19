@@ -9,7 +9,7 @@ This repository contains common scripts I use for the development of native iOS 
 ### Prerequisites
 
 - Xcode is installed, and developer tools are active.
-- [Mise](https://mise.jdx.dev) is installed and available in `$PATH`.
+- [Mise](https://mise.jdx.dev) 2026.10.22 or newer is installed and available in `$PATH`. [`mise.toml`](mise.toml) enforces this version with `min_version`.
 - [Tuist](https://github.com/tuist/tuist) is used to generate Xcode workspace and projects.
 - App targets are configured to use automatic code signing.
 
@@ -566,14 +566,14 @@ jobs:
       - name: Create and push release tag
         run: |
           set -euo pipefail
-          release_tag="$(mise run --output quiet add_release_tag)"
+          release_tag="$(mise run --output interleave --quiet add_release_tag)"
           git push origin "refs/tags/${release_tag}"
 
       - name: Export release metadata
         id: release_metadata
         run: |
           set -euo pipefail
-          metadata="$(mise run --output quiet get_release_metadata)"
+          metadata="$(mise run --output interleave --quiet get_release_metadata)"
 
           {
             printf 'marketing_version=%s\n' "$(printf '%s' "${metadata}" | mise x -- jq -r '.marketing_version')"

@@ -1,3 +1,5 @@
+min_version = "2026.10.22"
+
 [env]
 TUIST_CACHE_CONFIGURATION = "Debug"
 TUIST_CACHE_PROFILE = "only-external"
