@@ -8,6 +8,11 @@ set -euo pipefail
 root_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${root_dir}"
 
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "Error: lint_shell_scripts requires a Git working tree." >&2
+  exit 1
+fi
+
 # Tracked and new unignored scripts only, so local scratch files in ignored directories do not fail the check.
 # NUL-separated output keeps paths with spaces, quotes, or non-ASCII characters unquoted.
 shell_scripts=()
