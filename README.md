@@ -10,7 +10,7 @@ This repository contains common scripts I use for the development of native iOS 
 
 - Xcode is installed, and developer tools are active.
 - [Mise](https://mise.jdx.dev) 2026.10.22 or newer is installed and available in `$PATH`. [`mise.toml`](mise.toml) enforces this version with `min_version`.
-- [Tuist](https://github.com/tuist/tuist) is used to generate Xcode workspace and projects.
+- [Tuist](https://github.com/tuist/tuist) 4.203.0 or newer is used to generate Xcode workspace and projects.
 - App targets are configured to use automatic code signing.
 
 ### Dependencies
