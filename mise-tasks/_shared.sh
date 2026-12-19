@@ -30,7 +30,7 @@ get_build_root_dir() {
 
 get_derived_data_path() {
   local derived_data_dir
-  local dirname
+  local dirname=""
   local component
   local sanitized
 
@@ -58,7 +58,7 @@ get_derived_data_path() {
 
 get_result_bundle_path() {
   local results_dir
-  local filename
+  local filename=""
   local component
   local sanitized
 
@@ -83,7 +83,7 @@ get_result_bundle_path() {
 
 get_log_path() {
   local logs_dir
-  local filename
+  local filename=""
   local component
   local sanitized
 
@@ -944,11 +944,14 @@ require_build_scheme() {
     [[ -n "${scheme}" ]] && available_schemes+=("${scheme}")
   done < <(list_available_build_schemes)
 
-  for scheme in "${available_schemes[@]}"; do
-    if [[ "${scheme}" == "${expected_scheme}" ]]; then
-      return
-    fi
-  done
+  # NB: Bash 3.2 treats "${array[@]}" of an empty array as unbound under `set -u`.
+  if (( ${#available_schemes[@]} > 0 )); then
+    for scheme in "${available_schemes[@]}"; do
+      if [[ "${scheme}" == "${expected_scheme}" ]]; then
+        return
+      fi
+    done
+  fi
 
   echo "Error: Scheme \"${expected_scheme}\" not found." >&2
   if (( ${#available_schemes[@]} > 0 )); then
