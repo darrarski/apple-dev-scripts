@@ -319,11 +319,17 @@ Source: [`mise-tasks/deploy.sh`](mise-tasks/deploy.sh)
 
 ### ▶️ Verify
 
-Runs the local merge gate: `validate_docs`, `lint_spelling`, `lint_shell_scripts`, `generate_workspace`, and `test` for every platform listed in `XCODE_PLATFORMS`. Stops at the first failure.
+Runs the local merge gate: `validate_docs`, `lint_spelling`, `lint_shell_scripts`, `generate_workspace`, and then `test` once for each platform. Stops at the first failure.
 
 ```sh-session
-$ mise run verify
+$ mise run verify [--platform <platform>]
 ```
+
+|Argument|Description|
+|:--|:--|
+|`--platform <platform>`|`macOS` or `iOS`. Runs the tests for this platform only. Defaults to every platform listed in `XCODE_PLATFORMS`, in the listed order. An explicit platform must be listed in `XCODE_PLATFORMS`; the task checks this before the first step.|
+
+The checks and the workspace generation do not depend on the platform, so they run once.
 
 Source: [`mise-tasks/verify.sh`](mise-tasks/verify.sh)
 
