@@ -307,7 +307,7 @@ Source: [`mise-tasks/submit_to_testflight.sh`](mise-tasks/submit_to_testflight.s
 
 Runs the complete local release pipeline: generate the workspace from sources with cache profile `none`, select and set the next build number, archive and upload the app for every platform listed in `XCODE_PLATFORMS`, create a local release tag, generate "What to Test" notes, and submit every build to `TESTFLIGHT_GROUPS`.
 
-The GitHub Actions deployment gives the archive-and-upload job 60 minutes and constrains the retrying upload step to 40 minutes. It then passes the non-sensitive version, build number, bundle identifier, and configured platforms to independent TestFlight submission jobs, one for each platform, with a 30-minute limit per platform. The submission matrix runs at most one platform job at a time on the self-hosted runner. Each submission job generates its own "What to Test" notes from the complete Git history; the jobs do not transfer archives or generate the workspace. A submission failure or workflow timeout fails only that platform's job without cancelling the other submission. Rerun the failed or specific platform job to regenerate the notes and retry submission without archiving or uploading again.
+The GitHub Actions deployment gives the archive-and-upload job 60 minutes and constrains each platform's retrying upload step to 20 minutes. It then passes the non-sensitive version, build number, and bundle identifier to independent TestFlight submission jobs, one for each platform, with a 30-minute limit per platform. The submission matrix runs at most one platform job at a time on the self-hosted runner. Each submission job generates its own "What to Test" notes from the complete Git history; the jobs do not transfer archives or generate the workspace. A submission failure or workflow timeout fails only that platform's job without cancelling the other submission. Rerun the failed or specific platform job to regenerate the notes and retry submission without archiving or uploading again.
 
 ```sh-session
 $ mise run deploy
@@ -319,11 +319,17 @@ Source: [`mise-tasks/deploy.sh`](mise-tasks/deploy.sh)
 
 ### ▶️ Verify
 
-Runs the local merge gate: `validate_docs`, `lint_spelling`, `lint_shell_scripts`, `generate_workspace`, and `test` for every platform listed in `XCODE_PLATFORMS`. Stops at the first failure.
+Runs the local merge gate: `validate_docs`, `lint_spelling`, `lint_shell_scripts`, `generate_workspace`, and then `test` once for each platform. Stops at the first failure.
 
 ```sh-session
-$ mise run verify
+$ mise run verify [--platform <platform>]
 ```
+
+|Argument|Description|
+|:--|:--|
+|`--platform <platform>`|`macOS` or `iOS`. Runs the tests for this platform only. Defaults to every platform listed in `XCODE_PLATFORMS`, in the listed order. An explicit platform must be listed in `XCODE_PLATFORMS`; the task checks this before the first step.|
+
+The checks and the workspace generation do not depend on the platform, so they run once.
 
 Source: [`mise-tasks/verify.sh`](mise-tasks/verify.sh)
 
@@ -442,7 +448,7 @@ runs:
 
 ### 🧪 CI workflow: Test
 
-Run all tests defined in Xcode workspace on every platform listed in `XCODE_PLATFORMS`.
+Run the documentation, shell script, and spelling checks, then all tests defined in Xcode workspace. Each platform has its own test step, so the log and duration of each platform are separate. The example tests both macOS and iOS; remove the step of a platform that your app does not support.
 
 <details>
 <summary><code>.github/workflows/test.yml</code></summary>
@@ -497,8 +503,11 @@ jobs:
       - name: Generate workspace
         run: mise run generate_workspace
 
-      - name: Run tests
-        run: mise run test
+      - name: Run tests (macOS)
+        run: mise run test --platform macOS
+
+      - name: Run tests (iOS)
+        run: mise run test --platform iOS
 
       - name: Upload logs
         if: ${{ always() }}
@@ -515,7 +524,7 @@ jobs:
 
 ### 🚀 CI workflow: Deploy
 
-Bump app build number, archive the app for every platform listed in `XCODE_PLATFORMS`, upload archives to App Store Connect, generate "What To Test" notes, and submit to TestFlight.
+Bump app build number, archive the app for each platform, upload archives to App Store Connect, generate "What To Test" notes, and submit to TestFlight. Each platform has its own archive and upload steps and its own TestFlight submission job. The example covers both macOS and iOS; remove the steps and the matrix entry of a platform that your app does not support.
 
 <details>
 <summary><code>.github/workflows/deploy.yml</code></summary>
@@ -544,7 +553,6 @@ jobs:
       marketing_version: ${{ steps.release_metadata.outputs.marketing_version }}
       build_number: ${{ steps.release_metadata.outputs.build_number }}
       bundle_id: ${{ steps.release_metadata.outputs.bundle_id }}
-      platforms: ${{ steps.release_metadata.outputs.platforms }}
 
     steps:
       - name: Checkout
@@ -574,12 +582,19 @@ jobs:
       - name: Resolve and set build number
         run: mise run set_next_build_number
 
-      - name: Archive app
-        run: mise run archive_app
+      - name: Archive app (macOS)
+        run: mise run archive_app --platform macOS
 
-      - name: Upload archive
-        timeout-minutes: 40
-        run: mise run upload_archive
+      - name: Archive app (iOS)
+        run: mise run archive_app --platform iOS
+
+      - name: Upload archive (macOS)
+        timeout-minutes: 20
+        run: mise run upload_archive --platform macOS
+
+      - name: Upload archive (iOS)
+        timeout-minutes: 20
+        run: mise run upload_archive --platform iOS
 
       - name: Create and push release tag
         run: |
@@ -592,16 +607,11 @@ jobs:
         run: |
           set -euo pipefail
           metadata="$(mise run --output interleave --quiet get_release_metadata)"
-          platforms="$(
-            mise env --json \
-              | mise x -- jq -c '.XCODE_PLATFORMS | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0)) | unique'
-          )"
 
           {
             printf 'marketing_version=%s\n' "$(printf '%s' "${metadata}" | mise x -- jq -r '.marketing_version')"
             printf 'build_number=%s\n' "$(printf '%s' "${metadata}" | mise x -- jq -r '.build_number')"
             printf 'bundle_id=%s\n' "$(printf '%s' "${metadata}" | mise x -- jq -r '.bundle_id')"
-            printf 'platforms=%s\n' "${platforms}"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Upload logs
@@ -633,7 +643,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        platform: ${{ fromJSON(needs.archive_and_upload.outputs.platforms) }}
+        platform: [macOS, iOS]
 
     steps:
       - name: Checkout
