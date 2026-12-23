@@ -600,6 +600,8 @@ show_app_build_settings() {
   local app_scheme="${1:-$(get_app_scheme)}"
   local cache_variable_name
   local derived_data_path
+  local platforms
+  local destination
   local app_build_settings_json
 
   cache_variable_name="APP_BUILD_SETTINGS_JSON_$(sanitize_variable_name_component "${app_scheme}")"
@@ -614,11 +616,16 @@ show_app_build_settings() {
   derived_data_path="$(get_derived_data_path build "${app_scheme}")"
   mkdir -p "${derived_data_path}"
 
+  # NB: Without a destination, `xcodebuild` warns about multiple matching destinations.
+  platforms="$(get_configured_platforms)" || exit 1
+  destination="$(get_build_destination "${platforms%% *}")"
+
   app_build_settings_json="$(
     xcodebuild \
       -workspace "$(get_workspace_path)" \
       -scheme "${app_scheme}" \
       -configuration "Release" \
+      -destination "${destination}" \
       -derivedDataPath "${derived_data_path}" \
       -showBuildSettings \
       -json
